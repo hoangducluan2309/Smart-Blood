@@ -17,7 +17,7 @@ SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
 
--- Sequence sinh ma tui mau noi bo: BAG-<nam>-<6 chu so>
+-- Sequence legacy; ma tui moi duoc danh so theo STT check-in cua su kien.
 IF OBJECT_ID(N'dbo.seq_BloodBagSerial', N'SO') IS NULL
 BEGIN
     CREATE SEQUENCE dbo.seq_BloodBagSerial
@@ -99,6 +99,7 @@ BEGIN
         rhFactor CHAR(1) NULL
             CONSTRAINT chk_Donors_rhFactor CHECK (rhFactor IS NULL OR rhFactor IN ('+', '-')),
         laNhomMauHiem BIT NOT NULL DEFAULT 0,
+        avatarUrl NVARCHAR(MAX) NULL,
         userId UNIQUEIDENTIFIER NULL,
         createdAt DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
         updatedAt DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
@@ -110,6 +111,12 @@ BEGIN
     );
     CREATE INDEX idx_Donors_soDienThoai ON dbo.Donors(soDienThoai) WHERE soDienThoai IS NOT NULL;
     CREATE INDEX idx_Donors_userId ON dbo.Donors(userId) WHERE userId IS NOT NULL;
+END;
+GO
+
+IF COL_LENGTH(N'dbo.Donors', N'avatarUrl') IS NULL
+BEGIN
+    ALTER TABLE dbo.Donors ADD avatarUrl NVARCHAR(MAX) NULL;
 END;
 GO
 
@@ -152,6 +159,9 @@ BEGIN
         createdAt DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
         approvedAt DATETIME2(3) NULL,
         expiresAt DATETIME2(3) NULL,
+        nguoiMoHoTen NVARCHAR(150) NULL,
+        nguoiMoId VARCHAR(50) NULL,
+        lyDoMo NVARCHAR(500) NULL,
         CONSTRAINT fk_VaultUnlockRequests_Requester FOREIGN KEY (requesterId) REFERENCES dbo.Users(id),
         CONSTRAINT fk_VaultUnlockRequests_Approver FOREIGN KEY (approverId) REFERENCES dbo.Users(id),
         CONSTRAINT fk_VaultUnlockRequests_Donors FOREIGN KEY (donorId) REFERENCES dbo.Donors(id),
@@ -161,6 +171,36 @@ BEGIN
     );
     CREATE INDEX idx_VaultUnlockRequests_trangThai_expiresAt
         ON dbo.VaultUnlockRequests(trangThai, expiresAt);
+END;
+GO
+
+IF COL_LENGTH(N'dbo.VaultUnlockRequests', N'nguoiMoHoTen') IS NULL
+BEGIN
+    ALTER TABLE dbo.VaultUnlockRequests ADD nguoiMoHoTen NVARCHAR(150) NULL;
+END;
+GO
+
+IF COL_LENGTH(N'dbo.VaultUnlockRequests', N'nguoiMoId') IS NULL
+BEGIN
+    ALTER TABLE dbo.VaultUnlockRequests ADD nguoiMoId VARCHAR(50) NULL;
+END;
+GO
+
+IF COL_LENGTH(N'dbo.VaultUnlockRequests', N'lyDoMo') IS NULL
+BEGIN
+    ALTER TABLE dbo.VaultUnlockRequests ADD lyDoMo NVARCHAR(500) NULL;
+END;
+GO
+
+IF OBJECT_ID(N'dbo.VaultUnlockRequests', N'U') IS NOT NULL
+AND NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.VaultUnlockRequests')
+      AND name = N'idx_VaultUnlockRequests_createdAt'
+)
+BEGIN
+    CREATE INDEX idx_VaultUnlockRequests_createdAt
+        ON dbo.VaultUnlockRequests(createdAt DESC);
 END;
 GO
 
@@ -246,6 +286,7 @@ BEGIN
         ketLuan VARCHAR(20) NOT NULL
             CONSTRAINT chk_ClinicalExams_ketLuan CHECK (ketLuan IN ('DAT', 'TAM_HOAN')),
         lyDoTuChoi NVARCHAR(500) NULL,
+        tenBacSiKham NVARCHAR(150) NULL,
         createdAt DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
         CONSTRAINT uniq_ClinicalExams_checkInId UNIQUE (checkInId),
         CONSTRAINT fk_ClinicalExams_CheckIns FOREIGN KEY (checkInId) REFERENCES dbo.DonorCheckIns(id),
@@ -288,7 +329,7 @@ BEGIN
     CREATE TABLE dbo.BloodBags (
         id UNIQUEIDENTIFIER NOT NULL CONSTRAINT pk_BloodBags PRIMARY KEY DEFAULT NEWID(),
         checkInId UNIQUEIDENTIFIER NOT NULL,
-        maVachTuiMau VARCHAR(30) NOT NULL,
+        maVachTuiMau VARCHAR(60) NOT NULL,
         qrCode NVARCHAR(200) NOT NULL,
         nhomMau VARCHAR(2) NOT NULL
             CONSTRAINT chk_BloodBags_nhomMau CHECK (nhomMau IN ('A', 'B', 'AB', 'O')),
@@ -327,6 +368,33 @@ BEGIN
         INCLUDE (nhomMau, rhFactor, theTich, maVachTuiMau);
     CREATE INDEX idx_BloodBags_destinationHospitalId
         ON dbo.BloodBags(destinationHospitalId) WHERE destinationHospitalId IS NOT NULL;
+END;
+GO
+
+IF COL_LENGTH(N'dbo.BloodBags', N'maVachTuiMau') < 60
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM sys.key_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.BloodBags')
+          AND name = N'uniq_BloodBags_maVachTuiMau'
+    )
+        ALTER TABLE dbo.BloodBags DROP CONSTRAINT uniq_BloodBags_maVachTuiMau;
+
+    IF EXISTS (
+        SELECT 1
+        FROM sys.indexes
+        WHERE object_id = OBJECT_ID(N'dbo.BloodBags')
+          AND name = N'idx_BloodBags_trangThai_ngayHetHan'
+    )
+        DROP INDEX idx_BloodBags_trangThai_ngayHetHan ON dbo.BloodBags;
+
+    ALTER TABLE dbo.BloodBags ALTER COLUMN maVachTuiMau VARCHAR(60) NOT NULL;
+    ALTER TABLE dbo.BloodBags
+        ADD CONSTRAINT uniq_BloodBags_maVachTuiMau UNIQUE (maVachTuiMau);
+    CREATE INDEX idx_BloodBags_trangThai_ngayHetHan
+        ON dbo.BloodBags(trangThai, ngayHetHan)
+        INCLUDE (nhomMau, rhFactor, theTich, maVachTuiMau);
 END;
 GO
 
@@ -394,7 +462,8 @@ IF OBJECT_ID(N'dbo.HospitalDispatches', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.HospitalDispatches (
         id UNIQUEIDENTIFIER NOT NULL CONSTRAINT pk_HospitalDispatches PRIMARY KEY DEFAULT NEWID(),
-        hospitalId UNIQUEIDENTIFIER NOT NULL,
+        hospitalId UNIQUEIDENTIFIER NULL,
+        noiNhanTuiMau NVARCHAR(250) NULL,
         emergencyRequestId UNIQUEIDENTIFIER NULL,
         bienSoXe NVARCHAR(20) NOT NULL,
         taiXeHotline VARCHAR(15) NOT NULL,
@@ -411,6 +480,13 @@ BEGIN
         CONSTRAINT fk_HospitalDispatches_Emergency FOREIGN KEY (emergencyRequestId) REFERENCES dbo.EmergencyRequests(id),
         CONSTRAINT fk_HospitalDispatches_Users FOREIGN KEY (dispatchedBy) REFERENCES dbo.Users(id)
     );
+END;
+GO
+
+IF COL_LENGTH(N'dbo.HospitalDispatches', N'noiNhanTuiMau') IS NULL
+BEGIN
+    ALTER TABLE dbo.HospitalDispatches ALTER COLUMN hospitalId UNIQUEIDENTIFIER NULL;
+    ALTER TABLE dbo.HospitalDispatches ADD noiNhanTuiMau NVARCHAR(250) NULL;
 END;
 GO
 

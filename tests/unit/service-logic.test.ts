@@ -10,12 +10,15 @@ import {
   registerDonorSchema,
 } from '../../backend/src/modules/donor-portal/schemas.js';
 import {
-  approveRareBloodVaultUnlock,
+  emergencyRareBloodVaultUnlock,
+  unlockRareBloodVaultWithOtp,
 } from '../../backend/src/modules/inventory-vault/service.js';
+import { emergencyVaultUnlockSchema } from '../../backend/src/modules/inventory-vault/schemas.js';
 import {
   lookupDonorByCccd,
 } from '../../backend/src/modules/public-checkin/service.js';
 import { submitCheckInSchema } from '../../backend/src/modules/public-checkin/schemas.js';
+import { verifyAndReceiveSchema } from '../../backend/src/modules/hospital/schemas.js';
 import {
   requestForgotPasswordOtp,
   resetPasswordWithOtp,
@@ -55,6 +58,43 @@ describe('pagination & jwt helpers', () => {
 });
 
 describe('zod schemas & service OTP guards', () => {
+  it('should require explicit responsibility confirmation and opener details for emergency vault access', async () => {
+    const request = {
+      donorId: '11111111-1111-4111-8111-111111111111',
+      maBenhAn: 'BA-EMERGENCY-01',
+      openerName: 'BS. Nguyễn Văn A',
+      openerIdNumber: 'BS-BVTN-001',
+      reason: 'Phẫu thuật cấp cứu mất máu nặng cần liên hệ người hiến ngay',
+    };
+    assert.equal(
+      emergencyVaultUnlockSchema.safeParse({ ...request, responsibilityConfirmed: false }).success,
+      false,
+    );
+    assert.equal(
+      emergencyVaultUnlockSchema.safeParse({
+        donorId: request.donorId,
+        maBenhAn: request.maBenhAn,
+        responsibilityConfirmed: true,
+      }).success,
+      false,
+    );
+    assert.equal(
+      emergencyVaultUnlockSchema.safeParse({ ...request, responsibilityConfirmed: true }).success,
+      true,
+    );
+
+    await assert.rejects(
+      () =>
+        emergencyRareBloodVaultUnlock({
+          requesterId: '22222222-2222-4222-8222-222222222222',
+          input: { ...request, responsibilityConfirmed: false },
+          ip: null,
+        }),
+      (err: unknown) =>
+        err instanceof AppError && err.code === 'VAULT_RESPONSIBILITY_CONFIRMATION_REQUIRED',
+    );
+  });
+
   it('should reject invalid CCCD and consent false in check-in schema', () => {
     const invalid = submitCheckInSchema.safeParse({
       clientRequestId: '11111111-1111-4111-8111-111111111111',
@@ -125,12 +165,54 @@ describe('zod schemas & service OTP guards', () => {
 
     await assert.rejects(
       () =>
-        approveRareBloodVaultUnlock({
-          approverId: '33333333-3333-4333-8333-333333333333',
+        unlockRareBloodVaultWithOtp({
+          requesterId: '33333333-3333-4333-8333-333333333333',
           input: { requestId: '44444444-4444-4444-8444-444444444444', otp: '123456' },
           ip: null,
         }),
       (err: unknown) => err instanceof AppError && err.code === 'VAULT_OTP_EXPIRED',
     );
+  });
+
+  it('should evict a vault OTP after three incorrect entries', async () => {
+    const requestId = '55555555-5555-4555-8555-555555555555';
+    const key = `otp:vault:${requestId}`;
+    memoryStore.set(key, {
+      value: { otp: '654321', attempts: 0 },
+      ttlSeconds: TTL_POLICIES.VAULT_OTP_SECONDS,
+    });
+
+    for (let attempt = 0; attempt < TTL_POLICIES.VAULT_OTP_MAX_ATTEMPTS; attempt += 1) {
+      await assert.rejects(
+        () =>
+          unlockRareBloodVaultWithOtp({
+            requesterId: '33333333-3333-4333-8333-333333333333',
+            input: { requestId, otp: '123456' },
+            ip: null,
+          }),
+        (err: unknown) => err instanceof AppError && err.code === 'VAULT_OTP_INVALID',
+      );
+    }
+
+    assert.equal(memoryStore.get(key), null);
+  });
+
+  it('should validate hospital blood group verification in verifyAndReceiveSchema', () => {
+    const valid = verifyAndReceiveSchema.safeParse({
+      bagCode: 'BAG-2026-000001',
+      temperatureRecorded: 4.0,
+      nhomMauXacNhan: 'O',
+      rhFactorXacNhan: '+',
+    });
+    assert.equal(valid.success, true);
+    assert.equal(valid.data?.nhomMauXacNhan, 'O');
+    assert.equal(valid.data?.rhFactorXacNhan, '+');
+
+    const invalidGroup = verifyAndReceiveSchema.safeParse({
+      bagCode: 'BAG-2026-000001',
+      temperatureRecorded: 4.0,
+      nhomMauXacNhan: 'INVALID_GROUP',
+    });
+    assert.equal(invalidGroup.success, false);
   });
 });

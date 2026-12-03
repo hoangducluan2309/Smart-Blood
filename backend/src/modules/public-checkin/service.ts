@@ -29,13 +29,26 @@ function assertLookupAttemptsAllowed(cccd: string): void {
 
 function buildMatchedLookupResponse(row: LookupDonorRow) {
   if (!row.eligible) {
+    let message = 'Chưa đủ khoảng cách an toàn 84 ngày theo Thông tư 26/2013/TT-BYT.';
+    if (row.ngaySinh) {
+      const birth = new Date(row.ngaySinh);
+      const now = new Date();
+      let age = now.getFullYear() - birth.getFullYear();
+      const m = now.getMonth() - birth.getMonth();
+      if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) {
+        age--;
+      }
+      if (age < 18 || age > 60) {
+        message = `Người hiến phải từ đủ 18 tuổi đến 60 tuổi (hiện tại ${age} tuổi) theo Thông tư 26/2013/TT-BYT.`;
+      }
+    }
     return {
       isNewDonor: false,
       eligible: false,
       lastDonationDate: formatIsoDate(row.lastDonationDate),
       nextEligibleDate: formatIsoDate(row.nextEligibleDate),
       daysSinceLastDonation: row.daysSinceLastDonation,
-      message: 'Chưa đủ khoảng cách an toàn 84 ngày theo Thông tư 26/2013/TT-BYT.',
+      message,
       autoFill: null,
     };
   }

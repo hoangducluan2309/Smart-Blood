@@ -41,7 +41,7 @@ export async function callLookupDonorByCccd(
 ): Promise<LookupDonorRow> {
   const req = mainPool.request();
   req.input('CCCD', sql.Char(12), input.cccd);
-  req.input('NgaySinh', sql.Date, input.ngaySinh);
+  req.input('NgaySinh', sql.Date, input.ngaySinh ?? null);
   req.input('MinIntervalDays', sql.Int, MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS);
 
   const result = await req.execute<LookupDonorRow>('dbo.sp_LookupDonorByCCCD');

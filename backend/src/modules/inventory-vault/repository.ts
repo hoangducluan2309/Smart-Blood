@@ -224,19 +224,6 @@ export async function queryRareVaultDonors(): Promise<RareDonorEncryptedRow[]> {
   return res.recordset;
 }
 
-export async function findActiveApproversExcluding(
-  requesterId: string,
-): Promise<{ id: string; email: string }[]> {
-  const req = mainPool.request();
-  req.input('RequesterId', sql.UniqueIdentifier, requesterId);
-  const res = await req.query<{ id: string; email: string }>(`
-    SELECT id, email FROM dbo.Users
-    WHERE vaiTro = 'ADMIN' AND laNguoiPheDuyet = 1
-      AND trangThai = 'ACTIVE' AND id <> @RequesterId;
-  `);
-  return res.recordset;
-}
-
 export async function callRequestVaultUnlock(options: {
   requesterId: string;
   donorId: string;
@@ -260,27 +247,62 @@ export async function callRequestVaultUnlock(options: {
   return res.recordset[0]!;
 }
 
-export async function callApproveVaultUnlock(options: {
+export async function callEmergencyVaultUnlock(options: {
+  requesterId: string;
+  donorId: string;
+  maBenhAn: string;
+  responsibilityConfirmed: boolean;
+  openerName: string;
+  openerIdNumber: string;
+  reason: string;
+  ip: string | null;
+}) {
+  const req = priorityPool.request();
+  req.input('RequesterId', sql.UniqueIdentifier, options.requesterId);
+  req.input('DonorId', sql.UniqueIdentifier, options.donorId);
+  req.input('MaBenhAn', sql.NVarChar(50), options.maBenhAn);
+  req.input('ResponsibilityConfirmed', sql.Bit, options.responsibilityConfirmed);
+  req.input('NguoiMoHoTen', sql.NVarChar(150), options.openerName);
+  req.input('NguoiMoId', sql.VarChar(50), options.openerIdNumber);
+  req.input('LyDoMo', sql.NVarChar(500), options.reason);
+  req.input('DiaChiIP', sql.VarChar(45), options.ip);
+
+  const res = await req.execute<{
+    requestId: string;
+    requesterId: string;
+    donorId: string;
+    maBenhAn: string;
+    trangThai: string;
+    approvedAt: Date;
+    expiresAt: Date;
+    nguoiMoHoTen: string | null;
+    nguoiMoId: string | null;
+    lyDoMo: string | null;
+  }>('dbo.sp_EmergencyUnlockRareBloodVault');
+  return res.recordset[0]!;
+}
+
+export async function callUnlockRareBloodVaultWithOtp(options: {
   requestId: string;
-  approverId: string;
+  requesterId: string;
   ip: string | null;
 }) {
   const req = priorityPool.request();
   req.input('RequestId', sql.UniqueIdentifier, options.requestId);
-  req.input('ApproverId', sql.UniqueIdentifier, options.approverId);
+  req.input('RequesterId', sql.UniqueIdentifier, options.requesterId);
   req.input('GrantMinutes', sql.Int, 15);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
 
   const res = await req.execute<{
     requestId: string;
     requesterId: string;
-    approverId: string;
+    approverId: string | null;
     donorId: string;
     maBenhAn: string;
     trangThai: string;
     approvedAt: Date;
     expiresAt: Date;
-  }>('dbo.sp_ApproveVaultUnlock');
+  }>('dbo.sp_UnlockRareBloodVaultWithOtp');
   return res.recordset[0]!;
 }
 
@@ -300,14 +322,178 @@ export async function callGetRareBloodVaultForReveal(options: {
   return res.recordset[0]!;
 }
 
-export async function queryAuditLogs(limit = 50) {
+export interface AuditLogRow {
+  id: string;
+  userId: string | null;
+  actorEmail: string | null;
+  actorRole: string | null;
+  actorHospitalName: string | null;
+  hanhDong: string;
+  chiTiet: string;
+  diaChiIP: string | null;
+  ipAddress: string | null;
+  thoiGianTao: Date;
+  thoiGian: Date;
+  bangTacDong: string;
+  hashTruoc: string;
+  hash: string;
+}
+
+export interface VaultDonorLookupRow {
+  donorId: string;
+  hoTen: string;
+  nhomMau: string;
+  rhFactor: string | null;
+  nhomMauHiem: string | null;
+}
+
+export interface VaultRequestLookupRow {
+  requestId: string;
+  maBenhAn: string;
+  trangThai: string;
+  donorId: string;
+  requesterEmail: string | null;
+  approverEmail: string | null;
+  expiresAt: Date | null;
+  nguoiMoHoTen: string | null;
+  nguoiMoId: string | null;
+  lyDoMo: string | null;
+}
+
+export interface VaultUnlockHistoryRow {
+  requestId: string;
+  donorId: string;
+  donorName: string;
+  nhomMauHiem: string | null;
+  maBenhAn: string;
+  trangThai: string;
+  requesterEmail: string | null;
+  hospitalName: string | null;
+  approverEmail: string | null;
+  nguoiMoHoTen: string | null;
+  nguoiMoId: string | null;
+  lyDoMo: string | null;
+  createdAt: Date;
+  approvedAt: Date | null;
+  expiresAt: Date | null;
+}
+
+export async function queryAuditLogs(limit = 100): Promise<AuditLogRow[]> {
   const req = mainPool.request();
   req.input('Limit', sql.Int, limit);
-  const res = await req.query(`
-    SELECT TOP (@Limit) id, userId, hanhDong, chiTiet,
-      diaChiIP, thoiGianTao, hashTruoc, [hash]
-    FROM dbo.AuditLogs
-    ORDER BY thoiGianTao DESC, id DESC;
+  const res = await req.query<AuditLogRow>(`
+    SELECT TOP (@Limit)
+      a.id,
+      a.userId,
+      u.email AS actorEmail,
+      u.vaiTro AS actorRole,
+      h.tenBenhVien AS actorHospitalName,
+      a.hanhDong,
+      a.chiTiet,
+      a.diaChiIP,
+      a.diaChiIP AS ipAddress,
+      a.thoiGianTao,
+      a.thoiGianTao AS thoiGian,
+      CASE
+        WHEN a.hanhDong LIKE 'VAULT_%' THEN N'RareBloodVault / VaultUnlockRequests'
+        WHEN a.hanhDong LIKE 'DISPATCH_%' OR a.hanhDong LIKE '%_DISPATCH' OR a.hanhDong = 'HOSPITAL_RECEIVE_BAG' THEN N'HospitalDispatches / BloodBags'
+        WHEN a.hanhDong LIKE 'BLOOD_BAG_%' OR a.hanhDong = 'COLLECT_BLOOD_BAG' THEN N'BloodBags / ScreeningTests'
+        WHEN a.hanhDong LIKE '%_EVENT' THEN N'DonationEvents'
+        WHEN a.hanhDong IN ('CLINICAL_EXAM', 'RAPID_SCREENING_TEST', 'QUICK_UPDATE_VOLUME') THEN N'DonorCheckIns / ClinicalExams'
+        WHEN a.hanhDong LIKE 'LOGIN_%' OR a.hanhDong LIKE 'USER_%' OR a.hanhDong LIKE 'DONOR_%' THEN N'Users / Donors'
+        ELSE N'AuditLogs'
+      END AS bangTacDong,
+      a.hashTruoc,
+      a.[hash]
+    FROM dbo.AuditLogs a
+    LEFT JOIN dbo.Users u ON u.id = a.userId
+    LEFT JOIN dbo.Hospitals h ON h.id = u.hospitalId
+    ORDER BY a.thoiGianTao DESC, a.id DESC;
+  `);
+  return res.recordset;
+}
+
+export async function queryVaultDonorsByIds(
+  donorIds: string[],
+): Promise<VaultDonorLookupRow[]> {
+  if (donorIds.length === 0) return [];
+  const req = mainPool.request();
+  const placeholders = donorIds.map((id, idx) => {
+    const param = `DonorId${idx}`;
+    req.input(param, sql.UniqueIdentifier, id);
+    return `@${param}`;
+  });
+  const res = await req.query<VaultDonorLookupRow>(`
+    SELECT
+      d.id AS donorId,
+      d.hoTen,
+      d.nhomMau,
+      d.rhFactor,
+      v.nhomMauHiem
+    FROM dbo.Donors d
+    LEFT JOIN dbo.RareBloodVault v ON v.donorId = d.id
+    WHERE d.id IN (${placeholders.join(', ')});
+  `);
+  return res.recordset;
+}
+
+export async function queryVaultRequestsByIds(
+  requestIds: string[],
+): Promise<VaultRequestLookupRow[]> {
+  if (requestIds.length === 0) return [];
+  const req = mainPool.request();
+  const placeholders = requestIds.map((id, idx) => {
+    const param = `ReqId${idx}`;
+    req.input(param, sql.UniqueIdentifier, id);
+    return `@${param}`;
+  });
+  const res = await req.query<VaultRequestLookupRow>(`
+    SELECT
+      r.id AS requestId,
+      r.maBenhAn,
+      r.trangThai,
+      r.donorId,
+      reqUser.email AS requesterEmail,
+      appUser.email AS approverEmail,
+      r.expiresAt,
+      r.nguoiMoHoTen,
+      r.nguoiMoId,
+      r.lyDoMo
+    FROM dbo.VaultUnlockRequests r
+    LEFT JOIN dbo.Users reqUser ON reqUser.id = r.requesterId
+    LEFT JOIN dbo.Users appUser ON appUser.id = r.approverId
+    WHERE r.id IN (${placeholders.join(', ')});
+  `);
+  return res.recordset;
+}
+
+export async function queryVaultUnlockHistory(limit = 50): Promise<VaultUnlockHistoryRow[]> {
+  const req = mainPool.request();
+  req.input('Limit', sql.Int, limit);
+  const res = await req.query<VaultUnlockHistoryRow>(`
+    SELECT TOP (@Limit)
+      r.id AS requestId,
+      r.donorId,
+      d.hoTen AS donorName,
+      v.nhomMauHiem,
+      r.maBenhAn,
+      r.trangThai,
+      reqUser.email AS requesterEmail,
+      h.tenBenhVien AS hospitalName,
+      appUser.email AS approverEmail,
+      r.nguoiMoHoTen,
+      r.nguoiMoId,
+      r.lyDoMo,
+      r.createdAt,
+      r.approvedAt,
+      r.expiresAt
+    FROM dbo.VaultUnlockRequests r
+    INNER JOIN dbo.Donors d ON d.id = r.donorId
+    LEFT JOIN dbo.RareBloodVault v ON v.donorId = r.donorId
+    LEFT JOIN dbo.Users reqUser ON reqUser.id = r.requesterId
+    LEFT JOIN dbo.Hospitals h ON h.id = reqUser.hospitalId
+    LEFT JOIN dbo.Users appUser ON appUser.id = r.approverId
+    ORDER BY r.createdAt DESC, r.id DESC;
   `);
   return res.recordset;
 }

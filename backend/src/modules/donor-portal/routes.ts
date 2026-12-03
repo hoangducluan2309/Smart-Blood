@@ -6,10 +6,14 @@ import { validateBody, validateParams, validateQuery } from '../../middleware/va
 import { asyncHandler } from '../../shared/async-handler.js';
 import { sendSuccess } from '../../shared/response.js';
 import {
+  adminCreateUserSchema,
+  adminUpdateUserRoleSchema,
   adminUpdateUserStatusSchema,
   adminUserIdParamSchema,
   adminUserListQuerySchema,
+  changePasswordSchema,
   forgotPasswordSchema,
+  donorScheduleRegistrationSchema,
   historyIdParamSchema,
   historyListQuerySchema,
   loginSchema,
@@ -17,8 +21,12 @@ import {
   resetPasswordSchema,
   updateDonorProfileSchema,
   verifyEmailOtpSchema,
+  type AdminCreateUserInput,
+  type AdminUpdateUserRoleInput,
   type AdminUpdateUserStatusInput,
   type AdminUserListQuery,
+  type ChangePasswordInput,
+  type DonorScheduleRegistrationInput,
   type ForgotPasswordInput,
   type HistoryListQuery,
   type LoginInput,
@@ -28,14 +36,20 @@ import {
   type VerifyEmailOtpInput,
 } from './schemas.js';
 import {
+  changeAccountPassword,
+  createAdminUser,
   generateDonorCertificatePdf,
+  getAdminUserStats,
   getDonorDonationHistory,
+  getDonorRegistrations,
   getUserProfile,
   listUsersForAdmin,
   loginAccount,
   registerDonorAccount,
+  registerDonorSchedule,
   requestForgotPasswordOtp,
   resetPasswordWithOtp,
+  updateAdminUserRole,
   updateAdminUserStatus,
   updateDonorProfile,
   verifyDonorEmailOtp,
@@ -56,7 +70,7 @@ authRouter.post(
       res,
       data,
       statusCode: 201,
-      message: 'Đã gửi mã OTP xác minh đến email của bạn',
+      message: 'Đăng ký tài khoản thành công',
     });
   }),
 );
@@ -106,6 +120,21 @@ authRouter.post(
     const input = req.body as ResetPasswordInput;
     await resetPasswordWithOtp({ input, ip: req.ip ?? null });
     sendSuccess({ res, data: { updated: true }, message: 'Đổi mật khẩu thành công' });
+  }),
+);
+
+authRouter.post(
+  '/change-password',
+  verifyJwt,
+  validateBody(changePasswordSchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as ChangePasswordInput;
+    const data = await changeAccountPassword({
+      userId: req.user!.userId,
+      input,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({ res, data, message: 'Đổi mật khẩu thành công' });
   }),
 );
 
@@ -191,7 +220,47 @@ donorPortalRouter.get(
   }),
 );
 
-adminUsersRouter.use(verifyJwt, requireRole('ADMIN'));
+donorPortalRouter.get(
+  '/my-registrations',
+  verifyJwt,
+  requireRole('REGISTERED_DONOR'),
+  asyncHandler(async (req, res) => {
+    const data = await getDonorRegistrations(req.user!.userId);
+    sendSuccess({ res, data });
+  }),
+);
+
+donorPortalRouter.post(
+  '/register-schedule',
+  verifyJwt,
+  requireRole('REGISTERED_DONOR'),
+  validateBody(donorScheduleRegistrationSchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as DonorScheduleRegistrationInput;
+    const data = await registerDonorSchedule({
+      userId: req.user!.userId,
+      eventId: input.eventId,
+      luongMauDangKy: input.luongMauDangKy,
+      khaiBaoSucKhoe: input.khaiBaoSucKhoe,
+    });
+    sendSuccess({
+      res,
+      data,
+      statusCode: 201,
+      message: 'Đăng ký lịch hiến máu thành công! Lịch hẹn đang chờ Hội Chữ Thập Đỏ phê duyệt.',
+    });
+  }),
+);
+
+adminUsersRouter.use(verifyJwt, requireRole('ADMIN', 'RED_CROSS_STAFF', 'HOSPITAL_STAFF'));
+
+adminUsersRouter.get(
+  '/stats',
+  asyncHandler(async (_req, res) => {
+    const data = await getAdminUserStats();
+    sendSuccess({ res, data });
+  }),
+);
 
 adminUsersRouter.get(
   '/',
@@ -207,8 +276,29 @@ adminUsersRouter.get(
   }),
 );
 
+adminUsersRouter.post(
+  '/',
+  requireRole('ADMIN'),
+  validateBody(adminCreateUserSchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as AdminCreateUserInput;
+    const data = await createAdminUser({
+      adminId: req.user!.userId,
+      input,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({
+      res,
+      data,
+      statusCode: 201,
+      message: 'Tạo tài khoản người dùng thành công',
+    });
+  }),
+);
+
 adminUsersRouter.patch(
   '/:userId/status',
+  requireRole('ADMIN'),
   validateParams(adminUserIdParamSchema),
   validateBody(adminUpdateUserStatusSchema),
   asyncHandler(async (req, res) => {
@@ -226,6 +316,27 @@ adminUsersRouter.patch(
         input.trangThai === 'ACTIVE'
           ? 'Đã mở khóa tài khoản thành công'
           : 'Đã khóa tài khoản thành công',
+    });
+  }),
+);
+
+adminUsersRouter.patch(
+  '/:userId/role',
+  requireRole('ADMIN'),
+  validateParams(adminUserIdParamSchema),
+  validateBody(adminUpdateUserRoleSchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as AdminUpdateUserRoleInput;
+    const data = await updateAdminUserRole({
+      adminId: req.user!.userId,
+      targetUserId: String(req.params.userId),
+      input,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({
+      res,
+      data,
+      message: 'Cập nhật vai trò tài khoản thành công',
     });
   }),
 );

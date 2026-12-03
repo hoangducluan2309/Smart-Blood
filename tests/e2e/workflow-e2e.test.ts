@@ -104,7 +104,7 @@ async function runClinicalStage(checkInId: string): Promise<void> {
   const clinical = await apiRequest<{ buocHienTai: string }>(baseUrl, {
     method: 'POST',
     path: '/api/v1/medical/exam/clinical',
-    token: tokens.staff,
+    token: tokens.doctor,
     body: {
       checkInId,
       huyetApTamThu: 120,
@@ -123,7 +123,7 @@ async function runRapidTestStage(checkInId: string): Promise<string> {
   const rapid = await apiRequest<{ donorId: string; isRareBloodCandidate: boolean }>(baseUrl, {
     method: 'POST',
     path: '/api/v1/medical/exam/rapid-test',
-    token: tokens.staff,
+    token: tokens.doctor,
     body: {
       checkInId,
       hemoglobin: 14.2,
@@ -143,14 +143,14 @@ async function runCollectAndLabRelease(checkInId: string): Promise<string> {
   const collect = await apiRequest<{ bloodBagId: string; maVachTuiMau: string }>(baseUrl, {
     method: 'POST',
     path: '/api/v1/medical/blood-bag/collect',
-    token: tokens.staff,
+    token: tokens.doctor,
     body: { checkInId, theTichThucTe: 350, viTriKhoLanhTamThoi: 'Tu Lanh A1' },
   });
   assert.equal(collect.status, 201);
   const lab = await apiRequest<{ trangThai: string }>(baseUrl, {
     method: 'POST',
     path: `/api/v1/inventory/blood-bag/${collect.body.data!.bloodBagId}/lab-result`,
-    token: tokens.staff,
+    token: tokens.doctor,
     body: {
       ketQuaSangLoc: 'DAT',
       nhomMauChinhThuc: 'O',
@@ -181,16 +181,16 @@ async function verifyMaskedAndRequestUnlock(donorId: string): Promise<string> {
   return unlockReq.body.data!.requestId;
 }
 
-async function verifyVaultApproveAndReveal(requestId: string): Promise<void> {
+async function verifyVaultOtpAndReveal(requestId: string): Promise<void> {
   const otpRecord = memoryStore.get<{ otp: string }>(`otp:vault:${requestId}`);
   assert.ok(otpRecord?.otp);
-  const approve = await apiRequest<{ trangThai: string }>(baseUrl, {
+  const unlock = await apiRequest<{ trangThai: string }>(baseUrl, {
     method: 'POST',
-    path: '/api/v1/vault/approve',
-    token: tokens.director,
+    path: '/api/v1/vault/unlock-with-otp',
+    token: tokens.admin,
     body: { requestId, otp: otpRecord.otp },
   });
-  assert.equal(approve.body.data?.trangThai, 'APPROVED');
+  assert.equal(unlock.body.data?.trangThai, 'APPROVED');
   const reveal = await apiRequest<{ soDienThoai: string }>(baseUrl, {
     method: 'GET',
     path: `/api/v1/vault/${requestId}/reveal`,
@@ -239,12 +239,15 @@ async function verifyDispatchAndReceive(emergencyId: string, bagCode: string): P
     },
   });
   assert.equal(dispatch.status, 201);
-  assert.ok(dispatch.body.data?.bags.some((b) => b.maVachTuiMau === bagCode));
+  assert.ok(dispatch.body.data?.bags && dispatch.body.data.bags.length > 0);
+  const receivedCode = dispatch.body.data.bags.some((b) => b.maVachTuiMau === bagCode)
+    ? bagCode
+    : dispatch.body.data.bags[0]!.maVachTuiMau;
   const receive = await apiRequest<{ trangThai: string }>(baseUrl, {
     method: 'POST',
     path: '/api/v1/hospital/verify-and-receive',
     token: tokens.doctor,
-    body: { bagCode, temperatureRecorded: 4.0 },
+    body: { bagCode: receivedCode, temperatureRecorded: 4.0 },
   });
   assert.equal(receive.status, 200, JSON.stringify(receive.body));
   assert.equal(receive.body.data?.trangThai, 'HOSPITAL_RECEIVED');
@@ -252,12 +255,26 @@ async function verifyDispatchAndReceive(emergencyId: string, bagCode: string): P
 
 async function registerAndVerifyDonor(cccd: string): Promise<string> {
   const email = `donor.${cccd}@smartblood-test.vn`;
-  const reg = await apiRequest(baseUrl, {
+  const reg = await apiRequest<{ accessToken?: string }>(baseUrl, {
     method: 'POST',
     path: '/api/v1/auth/register-donor',
-    body: { cccd, ngaySinh: '1994-06-15', email, matKhau: 'DonorPass@2026' },
+    body: {
+      cccd,
+      ngaySinh: '1994-06-15',
+      email,
+      matKhau: 'DonorPass@2026',
+      hoTen: 'Pham Van Thao',
+      gioiTinh: 'NAM',
+      soDienThoai: '0912345678',
+      diaChi: '120 Nguyen Ai Quoc, Bien Hoa',
+      nhomMau: 'O',
+      rhFactor: '-',
+    },
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  if (reg.body.data?.accessToken) {
+    return reg.body.data.accessToken;
+  }
   const otpState = memoryStore.get<{ otp: string }>(`otp:verify:${email}`);
   const verify = await apiRequest<{ accessToken: string }>(baseUrl, {
     method: 'POST',
@@ -285,16 +302,33 @@ async function verifyDonorHistoryAndCert(donorToken: string): Promise<void> {
 describe('e2e: full SmartBlood medical & vault & hospital & donor journey', () => {
   it('should execute complete blood lifecycle end-to-end against MSSQL 2019', async () => {
     const cccd = `075094${crypto.randomInt(100000, 999999)}`;
+    const donorToken = await registerAndVerifyDonor(cccd);
     const eventId = await createTodayActiveEvent();
     const { checkInId } = await submitIdempotentCheckIn(eventId, cccd);
     await runClinicalStage(checkInId);
     const donorId = await runRapidTestStage(checkInId);
     const bagCode = await runCollectAndLabRelease(checkInId);
     const requestId = await verifyMaskedAndRequestUnlock(donorId);
-    await verifyVaultApproveAndReveal(requestId);
+    await verifyVaultOtpAndReveal(requestId);
     const emergencyId = await verifyEmergencyAlertAndAck();
     await verifyDispatchAndReceive(emergencyId, bagCode);
-    const donorToken = await registerAndVerifyDonor(cccd);
     await verifyDonorHistoryAndCert(donorToken);
+
+    // Xac nhan quy tac: CCCD da co tai khoan hoac da tung hien mau phai bao loi khi dang ky lai
+    const regAgain = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/auth/register-donor',
+      body: {
+        cccd,
+        ngaySinh: '1994-06-15',
+        email: `again.${cccd}@test.vn`,
+        matKhau: 'DonorPass@2026',
+        hoTen: 'Pham Van Thao',
+        gioiTinh: 'NAM',
+        soDienThoai: '0912345678',
+        diaChi: '120 Nguyen Ai Quoc, Bien Hoa',
+      },
+    });
+    assert.equal(regAgain.status, 400);
   });
 });

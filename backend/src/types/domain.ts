@@ -46,6 +46,7 @@ export interface DonorProfile {
   nhomMau: BloodType | null;
   rhFactor: RhFactor | null;
   laNhomMauHiem: boolean;
+  avatarUrl?: string | null;
 }
 
 export interface HospitalProfile {

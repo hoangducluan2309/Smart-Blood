@@ -3,7 +3,7 @@ import sql from 'mssql';
 import { type Namespace, Server, type Socket } from 'socket.io';
 
 import { mainPool } from '../config/database.js';
-import { env } from '../config/env.js';
+import { isCorsOriginAllowed } from '../config/env.js';
 import { verifyTokenString } from '../middleware/auth.js';
 import { domainEvents } from '../shared/domain-events.js';
 import { logger } from '../shared/logger.js';
@@ -207,12 +207,19 @@ function registerOperationsEvents(ns: SocketNamespaces): void {
   domainEvents.on('hospital:bag_received', (payload) => {
     ns.hospitalNs.emit('hospital:bag_received', payload);
   });
+
+  domainEvents.on('hospital:dispatch_created', (payload) => {
+    ns.hospitalNs.emit('hospital:dispatch_created', payload);
+  });
 }
 
 export function attachSocketServer(httpServer: HttpServer): Server {
   domainEvents.removeAllListeners();
   const io = new Server(httpServer, {
-    cors: { origin: env.allowedOrigins, credentials: true },
+    cors: {
+      origin: (origin, callback) => callback(null, isCorsOriginAllowed(origin)),
+      credentials: true,
+    },
   });
 
   const namespaces = setupNamespaces(io);

@@ -132,7 +132,7 @@ describe('e2e: socket.io handshakes, privacy filter & red alert latency', () => 
     await apiRequest(baseUrl, {
       method: 'POST',
       path: '/api/v1/medical/exam/clinical',
-      token: staffToken,
+      token: doctorToken,
       body: {
         checkInId,
         huyetApTamThu: 170,

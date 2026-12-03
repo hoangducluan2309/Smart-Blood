@@ -43,6 +43,18 @@ export interface DomainEventMap {
     nhomMau: string;
     rhFactor: string;
   };
+  'hospital:dispatch_created': {
+    dispatchId: string;
+    destinationHospitalId: string;
+    tenBenhVienXuat: string;
+    tenBenhVien: string;
+    bloodType: string;
+    rhFactor: string;
+    units: number;
+    bienSoXe: string;
+    taiXeHotline: string;
+    bags: string[];
+  };
 }
 
 class TypedDomainEventBus {

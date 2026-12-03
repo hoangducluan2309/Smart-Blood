@@ -1,9 +1,12 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
 import helmet from 'helmet';
 
 import { checkDatabaseReadiness } from './config/database.js';
-import { env } from './config/env.js';
+import { isCorsOriginAllowed } from './config/env.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { requestContext } from './middleware/request-context.js';
 import {
@@ -60,6 +63,87 @@ function registerApiRouters(app: Express): void {
   app.use('/api/v1/admin/users', adminUsersRouter);
 }
 
+function registerFrontendSpa(app: Express): void {
+  const candidates = [
+    path.resolve(process.cwd(), '../frontend/dist'),
+    path.resolve(process.cwd(), 'frontend/dist'),
+  ];
+  const distDir = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+  if (!distDir) return;
+
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  const assetsDir = path.join(distDir, 'assets');
+  const gzipCache = new Map<string, { gz: Buffer; contentType: string }>();
+
+  const getMimeType = (filePath: string): string => {
+    if (filePath.endsWith('.js')) return 'application/javascript; charset=utf-8';
+    if (filePath.endsWith('.css')) return 'text/css; charset=utf-8';
+    if (filePath.endsWith('.svg')) return 'image/svg+xml; charset=utf-8';
+    if (filePath.endsWith('.html')) return 'text/html; charset=utf-8';
+    return 'application/octet-stream';
+  };
+
+  app.use('/assets', (req, res, next) => {
+    const cleanRel = req.path.replace(/^\/+/, '');
+    const fullPath = path.resolve(assetsDir, cleanRel);
+    if (!fullPath.startsWith(assetsDir + path.sep) || !fs.existsSync(fullPath)) {
+      next();
+      return;
+    }
+    const acceptEncoding = String(req.headers['accept-encoding'] ?? '');
+    if (acceptEncoding.includes('gzip') && /\.(js|css|svg)$/.test(cleanRel)) {
+      let cached = gzipCache.get(fullPath);
+      if (!cached) {
+        cached = {
+          gz: zlib.gzipSync(fs.readFileSync(fullPath)),
+          contentType: getMimeType(fullPath),
+        };
+        gzipCache.set(fullPath, cached);
+      }
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      res.send(cached.gz);
+      return;
+    }
+    next();
+  });
+
+  app.use(
+    '/assets',
+    express.static(assetsDir, {
+      maxAge: '7d',
+      immutable: true,
+    }),
+  );
+  app.use(express.static(distDir, { index: false, maxAge: '1h' }));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) {
+      next();
+      return;
+    }
+    const acceptEncoding = String(req.headers['accept-encoding'] ?? '');
+    if (acceptEncoding.includes('gzip') && fs.existsSync(indexHtmlPath)) {
+      let cachedHtml = gzipCache.get(indexHtmlPath);
+      if (!cachedHtml) {
+        cachedHtml = {
+          gz: zlib.gzipSync(fs.readFileSync(indexHtmlPath)),
+          contentType: 'text/html; charset=utf-8',
+        };
+        gzipCache.set(indexHtmlPath, cachedHtml);
+      }
+      res.setHeader('Content-Type', cachedHtml.contentType);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(cachedHtml.gz);
+      return;
+    }
+    res.sendFile(indexHtmlPath);
+  });
+}
+
 function registerNotFoundHandler(app: Express): void {
   app.use((_req, _res, next) => {
     next(
@@ -75,13 +159,24 @@ function registerNotFoundHandler(app: Express): void {
 export function createApp(): Express {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(helmet());
-  app.use(cors({ origin: env.allowedOrigins, credentials: true }));
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
+  app.use(
+    cors({
+      origin: (origin, callback) => callback(null, isCorsOriginAllowed(origin)),
+      credentials: true,
+    }),
+  );
   app.use(express.json({ limit: '1mb' }));
   app.use(requestContext);
 
   registerHealthRoutes(app);
   registerApiRouters(app);
+  registerFrontendSpa(app);
   registerNotFoundHandler(app);
   app.use(errorHandler);
   return app;

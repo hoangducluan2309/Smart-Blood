@@ -38,7 +38,28 @@ export const requestVaultUnlockSchema = z.object({
   maBenhAn: z.string().trim().min(2, 'Mã bệnh án tối thiểu 2 ký tự').max(50),
 });
 
-export const approveVaultUnlockSchema = z.object({
+export const emergencyVaultUnlockSchema = requestVaultUnlockSchema.extend({
+  openerName: z
+    .string()
+    .trim()
+    .min(2, 'Họ tên người mở két tối thiểu 2 ký tự')
+    .max(150, 'Họ tên người mở két tối đa 150 ký tự'),
+  openerIdNumber: z
+    .string()
+    .trim()
+    .min(2, 'Số ID người mở két tối thiểu 2 ký tự')
+    .max(50, 'Số ID tối đa 50 ký tự'),
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'Lý do mở két khẩn cấp tối thiểu 5 ký tự')
+    .max(500, 'Lý do mở két tối đa 500 ký tự'),
+  responsibilityConfirmed: z.boolean().refine((value) => value, {
+    message: 'Bác sĩ phải xác nhận chịu trách nhiệm khi mở két khẩn cấp',
+  }),
+});
+
+export const vaultOtpUnlockSchema = z.object({
   requestId: z.string().uuid('requestId không hợp lệ'),
   otp: z.string().trim().regex(/^[0-9]{6}$/, 'Mã OTP gồm đúng 6 chữ số'),
 });
@@ -47,4 +68,5 @@ export type FefoListQuery = z.infer<typeof fefoListQuerySchema>;
 export type QuarantineListQuery = z.infer<typeof quarantineListQuerySchema>;
 export type RecordLabResultInput = z.infer<typeof recordLabResultSchema>;
 export type RequestVaultUnlockInput = z.infer<typeof requestVaultUnlockSchema>;
-export type ApproveVaultUnlockInput = z.infer<typeof approveVaultUnlockSchema>;
+export type EmergencyVaultUnlockInput = z.infer<typeof emergencyVaultUnlockSchema>;
+export type VaultOtpUnlockInput = z.infer<typeof vaultOtpUnlockSchema>;

@@ -15,7 +15,7 @@ GO
 -- ----------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE dbo.sp_LookupDonorByCCCD
     @CCCD CHAR(12),
-    @NgaySinh DATE,
+    @NgaySinh DATE = NULL,
     @MinIntervalDays INT = 84
 AS
 BEGIN
@@ -23,6 +23,7 @@ BEGIN
 
     DECLARE @DonorId UNIQUEIDENTIFIER;
     DECLARE @HoTen NVARCHAR(150);
+    DECLARE @NgaySinhVal DATE;
     DECLARE @GioiTinh NVARCHAR(10);
     DECLARE @SoDienThoai VARCHAR(15);
     DECLARE @DiaChi NVARCHAR(300);
@@ -33,6 +34,7 @@ BEGIN
     SELECT
         @DonorId = id,
         @HoTen = hoTen,
+        @NgaySinhVal = ngaySinh,
         @GioiTinh = gioiTinh,
         @SoDienThoai = CASE WHEN laNhomMauHiem = 1 THEN NULL ELSE soDienThoai END,
         @DiaChi = CASE WHEN laNhomMauHiem = 1 THEN NULL ELSE diaChi END,
@@ -40,7 +42,7 @@ BEGIN
         @RhFactor = rhFactor,
         @LaNhomMauHiem = laNhomMauHiem
     FROM dbo.Donors
-    WHERE cccd = @CCCD AND ngaySinh = @NgaySinh;
+    WHERE cccd = @CCCD AND (@NgaySinh IS NULL OR ngaySinh = @NgaySinh);
 
     -- Khong co ho so hoac sai ngay sinh -> tra ve y het nguoi hien moi
     IF @DonorId IS NULL
@@ -61,6 +63,33 @@ BEGIN
             CAST(NULL AS CHAR(1)) AS rhFactor,
             CAST(0 AS BIT) AS laNhomMauHiem;
         RETURN;
+    END;
+
+    -- Kiem tra do tuoi 18 - 60 theo Thong tu 26/2013/TT-BYT
+    IF @NgaySinhVal IS NOT NULL
+    BEGIN
+        DECLARE @Age INT = DATEDIFF(YEAR, @NgaySinhVal, SYSUTCDATETIME()) -
+            CASE WHEN (MONTH(@NgaySinhVal) > MONTH(SYSUTCDATETIME())) OR (MONTH(@NgaySinhVal) = MONTH(SYSUTCDATETIME()) AND DAY(@NgaySinhVal) > DAY(SYSUTCDATETIME())) THEN 1 ELSE 0 END;
+
+        IF @Age < 18 OR @Age > 60
+        BEGIN
+            SELECT
+                CAST(1 AS BIT) AS matched,
+                CAST(0 AS BIT) AS isNewDonor,
+                CAST(0 AS BIT) AS eligible,
+                CAST(NULL AS DATE) AS lastDonationDate,
+                CAST(NULL AS DATE) AS nextEligibleDate,
+                CAST(NULL AS INT) AS daysSinceLastDonation,
+                @HoTen AS hoTen,
+                @NgaySinhVal AS ngaySinh,
+                @GioiTinh AS gioiTinh,
+                @SoDienThoai AS soDienThoai,
+                @DiaChi AS diaChi,
+                @NhomMau AS nhomMau,
+                @RhFactor AS rhFactor,
+                @LaNhomMauHiem AS laNhomMauHiem;
+            RETURN;
+        END;
     END;
 
     DECLARE @LastDonationUTC DATETIME2(3);
@@ -84,13 +113,13 @@ BEGIN
                 @LastDateVN AS lastDonationDate,
                 @NextEligible AS nextEligibleDate,
                 @DaysElapsed AS daysSinceLastDonation,
-                CAST(NULL AS NVARCHAR(150)) AS hoTen,
-                CAST(NULL AS DATE) AS ngaySinh,
-                CAST(NULL AS NVARCHAR(10)) AS gioiTinh,
-                CAST(NULL AS VARCHAR(15)) AS soDienThoai,
-                CAST(NULL AS NVARCHAR(300)) AS diaChi,
-                CAST(NULL AS VARCHAR(2)) AS nhomMau,
-                CAST(NULL AS CHAR(1)) AS rhFactor,
+                @HoTen AS hoTen,
+                @NgaySinhVal AS ngaySinh,
+                @GioiTinh AS gioiTinh,
+                @SoDienThoai AS soDienThoai,
+                @DiaChi AS diaChi,
+                @NhomMau AS nhomMau,
+                @RhFactor AS rhFactor,
                 @LaNhomMauHiem AS laNhomMauHiem;
             RETURN;
         END;
@@ -104,7 +133,7 @@ BEGIN
         CAST(NULL AS DATE) AS nextEligibleDate,
         DATEDIFF(DAY, CAST(DATEADD(HOUR, 7, @LastDonationUTC) AS DATE), CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE)) AS daysSinceLastDonation,
         @HoTen AS hoTen,
-        @NgaySinh AS ngaySinh,
+        @NgaySinhVal AS ngaySinh,
         @GioiTinh AS gioiTinh,
         @SoDienThoai AS soDienThoai,
         @DiaChi AS diaChi,
@@ -207,6 +236,12 @@ BEGIN
         FROM dbo.Donors WITH (UPDLOCK, ROWLOCK)
         WHERE cccd = @CCCD;
 
+        -- Kiem tra do tuoi 18 - 60 theo Thong tu 26/2013/TT-BYT
+        DECLARE @AgeCheck INT = DATEDIFF(YEAR, @NgaySinh, SYSUTCDATETIME()) -
+            CASE WHEN (MONTH(@NgaySinh) > MONTH(SYSUTCDATETIME())) OR (MONTH(@NgaySinh) = MONTH(SYSUTCDATETIME()) AND DAY(@NgaySinh) > DAY(SYSUTCDATETIME())) THEN 1 ELSE 0 END;
+        IF @AgeCheck < 18 OR @AgeCheck > 60
+            THROW 50027, N'Người hiến máu phải từ đủ 18 tuổi đến 60 tuổi theo quy định của Bộ Y tế (Thông tư 26/2013/TT-BYT).', 1;
+
         IF @DonorId IS NULL
         BEGIN
             SET @DonorId = NEWID();
@@ -266,11 +301,13 @@ BEGIN
 
         INSERT INTO dbo.DonorCheckIns (
             id, eventId, donorId, stt, clientRequestId, thoiGianCheckIn,
-            luongMauDangKy, daDongYXuLyDuLieu, khaiBaoSucKhoe, buocHienTai, trackingToken
+            luongMauDangKy, daDongYXuLyDuLieu, khaiBaoSucKhoe, buocHienTai, trackingToken,
+            trangThaiDuyet
         )
         VALUES (
             @CheckInId, @EventId, @DonorId, @NewStt, @ClientRequestId, @NowUTC,
-            @LuongMauDangKy, @DaDongYXuLyDuLieu, @KhaiBaoSucKhoe, 'CHO_KHAM', @TrackingToken
+            @LuongMauDangKy, @DaDongYXuLyDuLieu, @KhaiBaoSucKhoe, 'CHO_KHAM', @TrackingToken,
+            'CHO_DUYET'
         );
 
         COMMIT TRANSACTION;
@@ -308,6 +345,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_RecordClinicalExam
     @TheTichDuocPhep INT = NULL,
     @KetLuan VARCHAR(20),
     @LyDoTuChoi NVARCHAR(500) = NULL,
+    @TenBacSiKham NVARCHAR(150) = NULL,
     @DiaChiIP VARCHAR(45) = NULL
 AS
 BEGIN
@@ -335,12 +373,12 @@ BEGIN
 
         INSERT INTO dbo.ClinicalExams (
             id, checkInId, bacSiId, huyetApTamThu, huyetApTamTruong,
-            nhipTim, canNang, theTichDuocPhep, ketLuan, lyDoTuChoi
+            nhipTim, canNang, theTichDuocPhep, ketLuan, lyDoTuChoi, tenBacSiKham
         )
         VALUES (
             NEWID(), @CheckInId, @BacSiId, @HuyetApTamThu, @HuyetApTamTruong,
             @NhipTim, @CanNang, CASE WHEN @KetLuan = 'DAT' THEN @TheTichDuocPhep ELSE NULL END,
-            @KetLuan, CASE WHEN @KetLuan = 'TAM_HOAN' THEN @LyDoTuChoi ELSE NULL END
+            @KetLuan, CASE WHEN @KetLuan = 'TAM_HOAN' THEN @LyDoTuChoi ELSE NULL END, @TenBacSiKham
         );
 
         DECLARE @NextStep VARCHAR(20) = CASE WHEN @KetLuan = 'DAT' THEN 'CHO_XET_NGHIEM' ELSE 'TAM_HOAN' END;
@@ -351,7 +389,11 @@ BEGIN
             updatedAt = SYSUTCDATETIME()
         WHERE id = @CheckInId;
 
-        DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'checkInId=', @CheckInId, N'; ketLuan=', @KetLuan);
+        DECLARE @LogDetail NVARCHAR(500) = CONCAT(
+            N'checkInId=', @CheckInId,
+            N'; ketLuan=', @KetLuan,
+            CASE WHEN @TenBacSiKham IS NOT NULL THEN CONCAT(N'; bacSi=', @TenBacSiKham) ELSE N'' END
+        );
         EXEC dbo.sp_WriteAuditLog @BacSiId, 'CLINICAL_EXAM', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
@@ -470,6 +512,7 @@ BEGIN
         DECLARE @CurrentStep VARCHAR(20);
         DECLARE @DonorId UNIQUEIDENTIFIER;
         DECLARE @EventId UNIQUEIDENTIFIER;
+        DECLARE @EventYear INT;
         DECLARE @Stt INT;
         DECLARE @NhomMau VARCHAR(2);
         DECLARE @RhFactor CHAR(1);
@@ -478,11 +521,13 @@ BEGIN
             @CurrentStep = c.buocHienTai,
             @DonorId = c.donorId,
             @EventId = c.eventId,
+            @EventYear = YEAR(e.ngayToChuc),
             @Stt = c.stt,
             @NhomMau = d.nhomMau,
             @RhFactor = d.rhFactor
         FROM dbo.DonorCheckIns c WITH (UPDLOCK, ROWLOCK)
         INNER JOIN dbo.Donors d ON d.id = c.donorId
+        INNER JOIN dbo.DonationEvents e ON e.id = c.eventId
         WHERE c.id = @CheckInId;
 
         IF @CurrentStep IS NULL
@@ -494,9 +539,11 @@ BEGIN
         IF @NhomMau IS NULL OR @RhFactor IS NULL
             THROW 50035, N'Chưa có nhóm máu sơ bộ từ xét nghiệm nhanh.', 1;
 
-        DECLARE @SeqVal BIGINT = NEXT VALUE FOR dbo.seq_BloodBagSerial;
-        DECLARE @YearVN INT = YEAR(DATEADD(HOUR, 7, SYSUTCDATETIME()));
-        DECLARE @MaVach VARCHAR(30) = CONCAT('BAG-', @YearVN, '-', RIGHT(CONCAT('000000', @SeqVal), 6));
+        DECLARE @RegistrationNumber VARCHAR(10) = RIGHT(CONCAT('0000000000', @Stt), 10);
+        DECLARE @MaVach VARCHAR(60) = CONCAT(
+            'BAG-', @EventYear, '-', @RegistrationNumber, '-',
+            REPLACE(CONVERT(CHAR(36), @EventId), '-', '')
+        );
         DECLARE @NowUTC DATETIME2(3) = SYSUTCDATETIME();
         DECLARE @ExpiryUTC DATETIME2(3) = DATEADD(DAY, 35, @NowUTC);
         DECLARE @BagId UNIQUEIDENTIFIER = NEWID();
@@ -551,4 +598,164 @@ BEGIN
         THROW;
     END CATCH
 END;
+GO
+
+/* =====================================================================
+   5. dbo.sp_QuickUpdateVolume
+   Cap nhat nhanh luong mau can hien (250 / 350 / 450 ml) tai buoc CHO_LAY_MAU
+   ===================================================================== */
+CREATE OR ALTER PROCEDURE dbo.sp_QuickUpdateVolume
+    @CheckInId UNIQUEIDENTIFIER,
+    @TheTich INT,
+    @ActorId UNIQUEIDENTIFIER,
+    @DiaChiIP VARCHAR(45) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF @TheTich NOT IN (250, 350, 450)
+        THROW 50040, N'Lượng máu phải là 250, 350 hoặc 450 ml.', 1;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE dbo.DonorCheckIns
+        SET luongMauDangKy = @TheTich,
+            updatedAt = SYSUTCDATETIME()
+        WHERE id = @CheckInId AND buocHienTai IN ('CHO_KHAM', 'CHO_XET_NGHIEM', 'CHO_LAY_MAU');
+
+        IF @@ROWCOUNT = 0
+            THROW 50041, N'Lượt tiếp nhận không tồn tại hoặc đã hoàn tất/tạm hoãn.', 1;
+
+        UPDATE dbo.ClinicalExams
+        SET theTichDuocPhep = @TheTich
+        WHERE checkInId = @CheckInId;
+
+        DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'checkInId=', @CheckInId, N'; theTich=', @TheTich);
+        EXEC dbo.sp_WriteAuditLog @ActorId, 'QUICK_UPDATE_VOLUME', @LogDetail, @DiaChiIP;
+
+        COMMIT TRANSACTION;
+
+        SELECT
+            c.id,
+            c.eventId,
+            c.stt,
+            c.buocHienTai,
+            c.luongMauDangKy
+        FROM dbo.DonorCheckIns c
+        WHERE c.id = @CheckInId;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+/* =====================================================================
+   6. dbo.sp_EditMedicalRecord
+   Chinh sua thong tin y te: the tich, ket luan, sinh hieu, buoc hien tai
+   ===================================================================== */
+CREATE OR ALTER PROCEDURE dbo.sp_EditMedicalRecord
+    @CheckInId UNIQUEIDENTIFIER,
+    @ActorId UNIQUEIDENTIFIER,
+    @HuyetApTamThu INT = NULL,
+    @HuyetApTamTruong INT = NULL,
+    @NhipTim INT = NULL,
+    @CanNang DECIMAL(5,2) = NULL,
+    @TheTichDuocPhep INT = NULL,
+    @KetLuan VARCHAR(20) = NULL,
+    @LyDo NVARCHAR(500) = NULL,
+    @Hemoglobin DECIMAL(4,1) = NULL,
+    @HbsagTest VARCHAR(15) = NULL,
+    @HcvTest VARCHAR(15) = NULL,
+    @HivTest VARCHAR(15) = NULL,
+    @NhomMauXacNhan VARCHAR(2) = NULL,
+    @RhFactor CHAR(1) = NULL,
+    @BuocHienTai VARCHAR(20) = NULL,
+    @LuongMauDangKy INT = NULL,
+    @TenBacSiKham NVARCHAR(150) = NULL,
+    @DiaChiIP VARCHAR(45) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.DonorCheckIns WHERE id = @CheckInId)
+            THROW 50042, N'Không tìm thấy lượt tiếp nhận cần sửa thông tin.', 1;
+
+        UPDATE dbo.DonorCheckIns
+        SET
+            luongMauDangKy = COALESCE(@LuongMauDangKy, @TheTichDuocPhep, luongMauDangKy),
+            buocHienTai = COALESCE(@BuocHienTai, buocHienTai),
+            lyDoTamHoan = CASE
+                WHEN @BuocHienTai IS NOT NULL AND @BuocHienTai <> 'TAM_HOAN' THEN NULL
+                ELSE COALESCE(@LyDo, lyDoTamHoan)
+            END,
+            updatedAt = SYSUTCDATETIME()
+        WHERE id = @CheckInId;
+
+        UPDATE dbo.ClinicalExams
+        SET
+            theTichDuocPhep = COALESCE(@TheTichDuocPhep, theTichDuocPhep),
+            huyetApTamThu = COALESCE(@HuyetApTamThu, huyetApTamThu),
+            huyetApTamTruong = COALESCE(@HuyetApTamTruong, huyetApTamTruong),
+            nhipTim = COALESCE(@NhipTim, nhipTim),
+            canNang = COALESCE(@CanNang, canNang),
+            ketLuan = COALESCE(@KetLuan, ketLuan),
+            tenBacSiKham = COALESCE(@TenBacSiKham, tenBacSiKham),
+            lyDoTuChoi = CASE
+                WHEN @KetLuan = 'DAT' THEN NULL
+                ELSE COALESCE(@LyDo, lyDoTuChoi)
+            END
+        WHERE checkInId = @CheckInId;
+
+        UPDATE dbo.ScreeningTests
+        SET
+            hemoglobin = COALESCE(@Hemoglobin, hemoglobin),
+            hbsagTest = COALESCE(@HbsagTest, hbsagTest),
+            hcvTest = COALESCE(@HcvTest, hcvTest),
+            hivTest = COALESCE(@HivTest, hivTest),
+            nhomMauSoBo = COALESCE(@NhomMauXacNhan, nhomMauSoBo),
+            rhFactorSoBo = COALESCE(@RhFactor, rhFactorSoBo)
+        WHERE checkInId = @CheckInId;
+
+        UPDATE d
+        SET nhomMau = COALESCE(@NhomMauXacNhan, d.nhomMau),
+            rhFactor = COALESCE(@RhFactor, d.rhFactor),
+            updatedAt = SYSUTCDATETIME()
+        FROM dbo.Donors d
+        INNER JOIN dbo.DonorCheckIns c ON c.donorId = d.id
+        WHERE c.id = @CheckInId
+          AND EXISTS (SELECT 1 FROM dbo.ScreeningTests st WHERE st.checkInId = c.id);
+
+        DECLARE @LogDetail NVARCHAR(500) = CONCAT(
+            N'checkInId=', @CheckInId, N'; buoc=', @BuocHienTai,
+            N'; theTich=', COALESCE(@LuongMauDangKy, @TheTichDuocPhep)
+        );
+        EXEC dbo.sp_WriteAuditLog @ActorId, 'EDIT_MEDICAL_RECORD', @LogDetail, @DiaChiIP;
+
+        COMMIT TRANSACTION;
+
+        SELECT
+            c.id,
+            c.eventId,
+            c.stt,
+            c.buocHienTai,
+            c.luongMauDangKy
+        FROM dbo.DonorCheckIns c
+        WHERE c.id = @CheckInId;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+GRANT EXECUTE ON dbo.sp_QuickUpdateVolume TO hienmau_app;
+GRANT EXECUTE ON dbo.sp_EditMedicalRecord TO hienmau_app;
 GO

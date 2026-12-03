@@ -11,6 +11,8 @@ process.env.DB_ENCRYPT = 'false';
 process.env.DB_TRUST_SERVER_CERT = 'true';
 process.env.JWT_SECRET =
   process.env.JWT_SECRET ?? 'smartblood-test-jwt-secret-key-min-32-chars!';
+process.env.SMTP_USER = '';
+process.env.SMTP_PASS = '';
 process.env.VAULT_ACTIVE_KEY_VERSION = '1';
 process.env.VAULT_KEY_V1 =
   process.env.VAULT_KEY_V1 ??

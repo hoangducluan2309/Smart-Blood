@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcrypt';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
@@ -7,6 +10,7 @@ import { env } from '../../config/env.js';
 import { MEDICAL_THRESHOLDS } from '../../config/medical-thresholds.js';
 import { signAccessToken } from '../../middleware/auth.js';
 import { AppError } from '../../shared/app-error.js';
+import { logger } from '../../shared/logger.js';
 import { buildOtpEmailHtml, sendEmail } from '../../shared/mailer.js';
 import { memoryStore, TTL_POLICIES } from '../../shared/memory-store.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
@@ -21,6 +25,8 @@ import { findRareVaultByDonorId } from '../inventory-vault/repository.js';
 import { sealRareBloodContactValues } from '../inventory-vault/service.js';
 import {
   callActivateDonorAccount,
+  callAdminCreateUser,
+  callAdminUpdateUserRole,
   callAdminUpdateUserStatus,
   callRecordAuthAudit,
   callRegisterDonorAccount,
@@ -29,16 +35,23 @@ import {
   findDonorCertificateRecord,
   findUserByEmail,
   findUserByEmailOrCccd,
+  findUserById,
+  insertDonorScheduleRegistration,
   queryAdminUsers,
+  queryAdminUserStats,
   queryDonorHistory,
+  queryMyRegistrations,
   queryUserProfile,
   type CertificateRow,
   type RawUserProfileRow,
   type UserAuthRow,
 } from './repository.js';
 import type {
+  AdminCreateUserInput,
+  AdminUpdateUserRoleInput,
   AdminUpdateUserStatusInput,
   AdminUserListQuery,
+  ChangePasswordInput,
   ForgotPasswordInput,
   HistoryListQuery,
   LoginInput,
@@ -99,23 +112,6 @@ function consumeOtpCode(options: {
   return state;
 }
 
-async function sendRegistrationVerificationEmail(email: string, userId: string): Promise<void> {
-  const otp = generateSixDigitOtp();
-  memoryStore.set<EmailOtpState>(`otp:verify:${email}`, {
-    value: { otp, userId, attempts: 0 },
-    ttlSeconds: TTL_POLICIES.EMAIL_OTP_SECONDS,
-  });
-  await sendEmail({
-    to: email,
-    subject: '[SmartBlood] Mã OTP xác minh tài khoản người hiến máu',
-    html: buildOtpEmailHtml({
-      title: 'Xác minh địa chỉ email của bạn',
-      otp,
-      description: 'Nhập mã OTP dưới đây để kích hoạt tài khoản và liên kết lịch sử hiến máu.',
-    }),
-  });
-}
-
 export async function registerDonorAccount(options: {
   input: RegisterDonorInput;
   ip: string | null;
@@ -126,8 +122,32 @@ export async function registerDonorAccount(options: {
     matKhauHash,
     ip: options.ip,
   });
-  await sendRegistrationVerificationEmail(options.input.email, created.userId);
-  return { userId: created.userId, email: created.email, trangThai: created.trangThai };
+
+  // Luu OTP du phong trong memoryStore de duy tri tuong thich neu he thong can xac minh
+  const otp = generateSixDigitOtp();
+  memoryStore.set<EmailOtpState>(`otp:verify:${options.input.email}`, {
+    value: { otp, userId: created.userId, attempts: 0 },
+    ttlSeconds: TTL_POLICIES.EMAIL_OTP_SECONDS,
+  });
+
+  const authUser: AuthUser = {
+    userId: created.userId,
+    email: options.input.email,
+    vaiTro: 'REGISTERED_DONOR',
+    hospitalId: null,
+    laNguoiPheDuyet: false,
+  };
+  const profile = await getUserProfile(authUser);
+  const accessToken = signAccessToken(authUser);
+
+  return {
+    userId: created.userId,
+    email: created.email,
+    trangThai: created.trangThai,
+    accessToken,
+    user: authUser,
+    profile: profile.profile,
+  };
 }
 
 export async function verifyDonorEmailOtp(options: {
@@ -302,6 +322,7 @@ async function issueForgotPasswordOtp(email: string, userId: string): Promise<vo
     value: { otp, userId, attempts: 0 },
     ttlSeconds: TTL_POLICIES.EMAIL_OTP_SECONDS,
   });
+  logger.info(`[FORGOT_PASSWORD_OTP] Da tao ma OTP quen mat khau cho ${email}: ${otp}`);
   await sendEmail({
     to: email,
     subject: '[SmartBlood] Mã OTP đặt lại mật khẩu',
@@ -389,33 +410,199 @@ export async function getDonorDonationHistory(options: {
   };
 }
 
+let cachedCertificateFonts: { regular: string; bold: string } | null = null;
+let cachedCertificateBgBuffer: Buffer | null | undefined;
+
+function resolveCertificateFonts(): { regular: string; bold: string } {
+  if (cachedCertificateFonts) {
+    return cachedCertificateFonts;
+  }
+  const candidates = [
+    {
+      regular: 'C:\\Windows\\Fonts\\arial.ttf',
+      bold: 'C:\\Windows\\Fonts\\arialbd.ttf',
+    },
+    {
+      regular: 'C:\\Windows\\Fonts\\segoeui.ttf',
+      bold: 'C:\\Windows\\Fonts\\segoeuib.ttf',
+    },
+    {
+      regular: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+      bold: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    },
+  ];
+  for (const pair of candidates) {
+    if (fs.existsSync(pair.regular) && fs.existsSync(pair.bold)) {
+      cachedCertificateFonts = pair;
+      return pair;
+    }
+  }
+  cachedCertificateFonts = { regular: 'Helvetica', bold: 'Helvetica-Bold' };
+  return cachedCertificateFonts;
+}
+
+function formatCertificateDate(date: Date): string {
+  const dd = String(date.getUTCDate()).padStart(2, '0');
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = date.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function getCertificateBackgroundBuffer(): Buffer | null {
+  if (cachedCertificateBgBuffer !== undefined) {
+    return cachedCertificateBgBuffer;
+  }
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(currentDir, '../../../assets/certificate-bg.jpg'),
+    path.resolve(process.cwd(), 'assets/certificate-bg.jpg'),
+    path.resolve(process.cwd(), 'backend/assets/certificate-bg.jpg'),
+  ];
+  const bgPath = candidates.find((candidate) => fs.existsSync(candidate));
+  cachedCertificateBgBuffer = bgPath ? fs.readFileSync(bgPath) : null;
+  return cachedCertificateBgBuffer;
+}
+
 function drawCertificateContent(
   doc: PDFKit.PDFDocument,
   options: { cert: CertificateRow; qrBuffer: Buffer },
 ): void {
   const { cert, qrBuffer } = options;
-  doc.rect(24, 24, doc.page.width - 48, doc.page.height - 48).lineWidth(3).stroke('#00558F');
-  doc.fillColor('#BA1C1D').fontSize(26).text('GIAY CHUNG NHAN HIEN MAU NHAN DAO', {
-    align: 'center',
-  });
-  doc.moveDown(0.4);
-  doc.fillColor('#0F172A').fontSize(14).text('HOI CHU THAP DO TP. BIEN HOA - TINH DONG NAI', {
-    align: 'center',
-  });
-  doc.moveDown(1.5);
-  doc.fontSize(16).text(`Chung nhan Ong/Ba: ${cert.hoTen}`);
-  doc.text(`So CCCD: ${cert.cccd}   |   Nhom mau: ${cert.nhomMau}${cert.rhFactor}`);
-  doc.text(`Da tham gia hien mau tinh nguyen tai: ${cert.tenSuKien} (${cert.diaDiem})`);
-  doc.text(`The tich: ${cert.theTich} ml   |   Ma tui mau: ${cert.maVachTuiMau}`);
-  doc.text(`Ngay hien: ${cert.ngayHien.toISOString().slice(0, 10)}`);
-  doc.image(qrBuffer, doc.page.width - 210, doc.page.height - 210, { width: 130 });
-  doc.circle(150, doc.page.height - 135, 42).lineWidth(2).stroke('#BA1C1D');
-  doc.fillColor('#BA1C1D').fontSize(10).text(
-    'DAU DO DIEN TU\nSMARTBLOOD',
-    105,
-    doc.page.height - 148,
-    { width: 90, align: 'center' },
-  );
+  const fonts = resolveCertificateFonts();
+  const hasCustomFont = fonts.regular !== 'Helvetica';
+  const regularFont = hasCustomFont ? 'ViSansRegular' : 'Helvetica';
+  const boldFont = hasCustomFont ? 'ViSansBold' : 'Helvetica-Bold';
+
+  if (hasCustomFont) {
+    doc.registerFont('ViSansRegular', fonts.regular);
+    doc.registerFont('ViSansBold', fonts.bold);
+  }
+
+  const pageWidth = doc.page.width;
+  const pageHeight = doc.page.height;
+  const contentWidth = pageWidth - 128;
+
+  // Hinh nen giay chung nhan 3D bieu tuong Chu Thap Do
+  const bgBuffer = getCertificateBackgroundBuffer();
+  if (bgBuffer) {
+    doc.save();
+    doc.opacity(0.72);
+    doc.image(bgBuffer, 24, 24, {
+      width: pageWidth - 48,
+      height: pageHeight - 48,
+    });
+    doc.restore();
+  }
+
+  // Khung vien y te trang trong
+  doc.rect(24, 24, pageWidth - 48, pageHeight - 48).lineWidth(3).stroke('#00558F');
+  doc.rect(32, 32, pageWidth - 64, pageHeight - 64).lineWidth(1).stroke('#BAE6FD');
+
+  doc
+    .font(boldFont)
+    .fillColor('#00558F')
+    .fontSize(12)
+    .text('HỘI CHỮ THẬP ĐỎ THÀNH PHỐ ĐỒNG NAI — SMARTBLOOD', 64, 54, {
+      width: contentWidth,
+      align: 'center',
+    });
+
+  doc.moveDown(0.5);
+  doc
+    .font(boldFont)
+    .fillColor('#BA1C1D')
+    .fontSize(24)
+    .text('GIẤY CHỨNG NHẬN HIẾN MÁU NHÂN ĐẠO', {
+      width: contentWidth,
+      align: 'center',
+    });
+
+  doc.moveDown(0.35);
+  doc
+    .font(regularFont)
+    .fillColor('#475569')
+    .fontSize(11)
+    .text('Ghi nhận nghĩa cử cao đẹp hiến máu cứu người tình nguyện', {
+      width: contentWidth,
+      align: 'center',
+    });
+
+  doc.moveDown(1.3);
+  doc.font(regularFont).fillColor('#0F172A').fontSize(14);
+  doc
+    .text('Chứng nhận Ông/Bà: ', { continued: true, width: contentWidth })
+    .font(boldFont)
+    .fillColor('#00558F')
+    .text(cert.hoTen.toUpperCase());
+
+  doc.moveDown(0.45);
+  doc
+    .font(regularFont)
+    .fillColor('#0F172A')
+    .fontSize(13)
+    .text(`Số CCCD: ${cert.cccd}     |     Nhóm máu: `, {
+      continued: true,
+      width: contentWidth,
+    })
+    .font(boldFont)
+    .fillColor('#BA1C1D')
+    .text(`${cert.nhomMau}${cert.rhFactor}`);
+
+  doc.moveDown(0.45);
+  doc
+    .font(regularFont)
+    .fillColor('#0F172A')
+    .fontSize(13)
+    .text(
+      `Đã tham gia hiến máu tình nguyện tại: ${cert.tenSuKien} (${cert.diaDiem})`,
+      { width: contentWidth, lineGap: 4 },
+    );
+
+  doc.moveDown(0.45);
+  doc
+    .font(regularFont)
+    .fillColor('#0F172A')
+    .fontSize(13)
+    .text(
+      `Thể tích hiến: ${cert.theTich} ml     |     Ngày hiến: ${formatCertificateDate(cert.ngayHien)}`,
+      { width: contentWidth },
+    );
+
+  doc.moveDown(0.45);
+  doc
+    .font(regularFont)
+    .fillColor('#334155')
+    .fontSize(11.5)
+    .text(`Mã túi máu: ${cert.maVachTuiMau}`, { width: contentWidth });
+
+  // Dau do dien tu ben trai
+  const stampX = 148;
+  const stampY = pageHeight - 122;
+  doc.circle(stampX, stampY, 48).lineWidth(2).stroke('#BA1C1D');
+  doc.circle(stampX, stampY, 43).lineWidth(0.75).stroke('#FCA5A5');
+  doc
+    .font(boldFont)
+    .fillColor('#BA1C1D')
+    .fontSize(8.5)
+    .text('DẤU ĐỎ ĐIỆN TỬ\nSMARTBLOOD\nĐỒNG NAI', stampX - 44, stampY - 16, {
+      width: 88,
+      align: 'center',
+      lineGap: 2,
+    });
+
+  // Ma QR ben phai
+  const qrSize = 112;
+  const qrX = pageWidth - 180;
+  const qrY = pageHeight - 178;
+  doc.image(qrBuffer, qrX, qrY, { width: qrSize });
+  doc
+    .font(regularFont)
+    .fillColor('#64748B')
+    .fontSize(8.5)
+    .text('Quét QR để xác thực chứng nhận', qrX - 14, qrY + qrSize + 4, {
+      width: qrSize + 28,
+      align: 'center',
+    });
 }
 
 async function renderCertificatePdf(cert: CertificateRow): Promise<Buffer> {
@@ -465,6 +652,66 @@ export async function listUsersForAdmin(query: AdminUserListQuery) {
   return { items, pagination };
 }
 
+export async function getAdminUserStats() {
+  return queryAdminUserStats();
+}
+
+export async function createAdminUser(options: {
+  adminId: string;
+  input: AdminCreateUserInput;
+  ip: string | null;
+}) {
+  const existing = await findUserByEmail(options.input.email);
+  if (existing) {
+    throw new AppError({
+      message: 'Email đã được sử dụng trong hệ thống.',
+      statusCode: 409,
+      code: 'EMAIL_ALREADY_EXISTS',
+    });
+  }
+
+  const matKhauHash = await bcrypt.hash(options.input.matKhau, BCRYPT_SALT_ROUNDS);
+  const isApprover = options.input.vaiTro === 'ADMIN' ? Boolean(options.input.laNguoiPheDuyet) : false;
+  const created = await callAdminCreateUser({
+    adminId: options.adminId,
+    email: options.input.email,
+    matKhauHash,
+    vaiTro: options.input.vaiTro,
+    hospitalId: options.input.vaiTro === 'HOSPITAL_STAFF' ? (options.input.hospitalId ?? null) : null,
+    laNguoiPheDuyet: isApprover,
+    ip: options.ip,
+  });
+
+  return { ...created, tempLocked: false };
+}
+
+export async function updateAdminUserRole(options: {
+  adminId: string;
+  targetUserId: string;
+  input: AdminUpdateUserRoleInput;
+  ip: string | null;
+}) {
+  if (options.adminId === options.targetUserId && options.input.vaiTro !== 'ADMIN') {
+    throw new AppError({
+      message: 'Không thể tự hạ vai trò quản trị của tài khoản đang đăng nhập.',
+      statusCode: 400,
+      code: 'CANNOT_DEMOTE_SELF',
+    });
+  }
+
+  const isApprover = options.input.vaiTro === 'ADMIN' ? Boolean(options.input.laNguoiPheDuyet) : false;
+  const updated = await callAdminUpdateUserRole({
+    adminId: options.adminId,
+    targetUserId: options.targetUserId,
+    vaiTro: options.input.vaiTro,
+    hospitalId: options.input.vaiTro === 'HOSPITAL_STAFF' ? (options.input.hospitalId ?? null) : null,
+    laNguoiPheDuyet: isApprover,
+    ip: options.ip,
+  });
+
+  return { ...updated, tempLocked: false };
+}
+
 export async function updateAdminUserStatus(options: {
   adminId: string;
   targetUserId: string;
@@ -509,8 +756,8 @@ function mapHospitalProfile(row: RawUserProfileRow): HospitalProfile {
   return {
     hospitalId: row.hospitalId!,
     tenBenhVien: row.tenBenhVien ?? '',
-    diaChi: row.benhVienDiaChi ?? '',
-    soDienThoai: row.benhVienSoDienThoai ?? '',
+    diaChi: row.benhVienDiaChi ?? row.diaChiBenhVien ?? '',
+    soDienThoai: row.benhVienSoDienThoai ?? row.hotlineCapCuu ?? '',
   };
 }
 
@@ -533,15 +780,27 @@ async function mapDonorProfile(row: RawUserProfileRow): Promise<DonorProfile> {
     nhomMau: row.nhomMau,
     rhFactor: row.rhFactor,
     laNhomMauHiem: Boolean(row.laNhomMauHiem),
+    avatarUrl: row.avatarUrl ?? null,
   };
 }
 
 export async function getUserProfile(user: AuthUser): Promise<UserProfileResponse> {
   const row = await queryUserProfile(user.userId);
-  if (!row || row.profileType === 'NONE') {
+  if (!row) {
     return { user, profile: null };
   }
-  if (row.profileType === 'HOSPITAL') {
+  const profileType =
+    row.profileType ||
+    (user.vaiTro === 'HOSPITAL_STAFF' && (user.hospitalId || row.hospitalId)
+      ? 'HOSPITAL'
+      : row.donorId
+      ? 'DONOR'
+      : 'NONE');
+
+  if (profileType === 'NONE') {
+    return { user, profile: null };
+  }
+  if (profileType === 'HOSPITAL') {
     return { user, profile: mapHospitalProfile(row) };
   }
   const donorProfile = await mapDonorProfile(row);
@@ -555,8 +814,10 @@ export async function updateDonorProfile(options: {
 }) {
   const res = await callUpdateDonorProfile({
     userId: options.userId,
+    hoTen: options.input.hoTen,
     soDienThoai: options.input.soDienThoai,
     diaChi: options.input.diaChi,
+    avatarUrl: options.input.avatarUrl,
     ip: options.ip,
   });
   if (res.laNhomMauHiem && options.input.soDienThoai && options.input.diaChi) {
@@ -577,4 +838,54 @@ export async function updateDonorProfile(options: {
     laNguoiPheDuyet: false,
   };
   return getUserProfile(user);
+}
+
+export async function changeAccountPassword(options: {
+  userId: string;
+  input: ChangePasswordInput;
+  ip: string | null;
+}) {
+  const user = await findUserById(options.userId);
+  if (!user) {
+    throw new AppError({
+      message: 'Không tìm thấy tài khoản người dùng.',
+      statusCode: 404,
+      code: 'USER_NOT_FOUND',
+    });
+  }
+  const passwordMatch = await bcrypt.compare(options.input.matKhauHienTai, user.matKhauHash);
+  if (!passwordMatch) {
+    throw new AppError({
+      message: 'Mật khẩu hiện tại không chính xác.',
+      statusCode: 401,
+      code: 'INVALID_CURRENT_PASSWORD',
+    });
+  }
+  if (options.input.matKhauMoi === options.input.matKhauHienTai) {
+    throw new AppError({
+      message: 'Mật khẩu mới phải khác mật khẩu hiện tại.',
+      statusCode: 400,
+      code: 'PASSWORD_UNCHANGED',
+    });
+  }
+  const matKhauHash = await bcrypt.hash(options.input.matKhauMoi, BCRYPT_SALT_ROUNDS);
+  await callUpdateUserPassword({
+    userId: options.userId,
+    matKhauHash,
+    ip: options.ip,
+  });
+  return { updated: true };
+}
+
+export async function getDonorRegistrations(userId: string) {
+  return queryMyRegistrations(userId);
+}
+
+export async function registerDonorSchedule(options: {
+  userId: string;
+  eventId: string;
+  luongMauDangKy: number;
+  khaiBaoSucKhoe?: string;
+}) {
+  return insertDonorScheduleRegistration(options);
 }

@@ -1,33 +1,35 @@
 import { Router } from 'express';
 
-import { requireApprover, requireRole, verifyJwt } from '../../middleware/auth.js';
+import { requireRole, verifyJwt } from '../../middleware/auth.js';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
 import { asyncHandler } from '../../shared/async-handler.js';
 import { sendSuccess } from '../../shared/response.js';
 import {
-  approveVaultUnlockSchema,
   bagIdParamSchema,
+  emergencyVaultUnlockSchema,
   fefoListQuerySchema,
   quarantineListQuerySchema,
   recordLabResultSchema,
   requestIdParamSchema,
   requestVaultUnlockSchema,
-  type ApproveVaultUnlockInput,
+  vaultOtpUnlockSchema,
   type FefoListQuery,
   type QuarantineListQuery,
   type RecordLabResultInput,
   type RequestVaultUnlockInput,
 } from './schemas.js';
 import {
-  approveRareBloodVaultUnlock,
+  emergencyRareBloodVaultUnlock,
   getInventoryOverview,
   listFefoBloodBags,
   listMaskedRareDonors,
   listQuarantineBloodBags,
   listSecurityAuditLogs,
+  listVaultUnlockHistory,
   recordBloodBagLabResult,
   requestRareBloodVaultUnlock,
   revealRareBloodVaultContact,
+  unlockRareBloodVaultWithOtp,
 } from './service.js';
 
 export const inventoryRouter = Router();
@@ -36,7 +38,7 @@ export const vaultRouter = Router();
 inventoryRouter.get(
   '/summary',
   verifyJwt,
-  requireRole('ADMIN', 'RED_CROSS_STAFF'),
+  requireRole('ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'),
   asyncHandler(async (_req, res) => {
     const data = await getInventoryOverview();
     sendSuccess({ res, data });
@@ -46,7 +48,7 @@ inventoryRouter.get(
 inventoryRouter.get(
   '/fefo-list',
   verifyJwt,
-  requireRole('ADMIN', 'RED_CROSS_STAFF'),
+  requireRole('ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'),
   validateQuery(fefoListQuerySchema),
   asyncHandler(async (req, res) => {
     const query = req.query as unknown as FefoListQuery;
@@ -58,7 +60,7 @@ inventoryRouter.get(
 inventoryRouter.get(
   '/quarantine',
   verifyJwt,
-  requireRole('ADMIN', 'RED_CROSS_STAFF'),
+  requireRole('ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'),
   validateQuery(quarantineListQuerySchema),
   asyncHandler(async (req, res) => {
     const query = req.query as unknown as QuarantineListQuery;
@@ -70,7 +72,7 @@ inventoryRouter.get(
 inventoryRouter.post(
   '/blood-bag/:id/lab-result',
   verifyJwt,
-  requireRole('ADMIN', 'RED_CROSS_STAFF'),
+  requireRole('ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'),
   validateParams(bagIdParamSchema),
   validateBody(recordLabResultSchema),
   asyncHandler(async (req, res) => {
@@ -98,17 +100,46 @@ inventoryRouter.get(
 vaultRouter.get(
   '/donors',
   verifyJwt,
-  requireRole('ADMIN'),
+  requireRole('ADMIN', 'HOSPITAL_STAFF'),
   asyncHandler(async (_req, res) => {
     const data = await listMaskedRareDonors();
     sendSuccess({ res, data });
   }),
 );
 
+vaultRouter.get(
+  '/unlock-history',
+  verifyJwt,
+  requireRole('ADMIN'),
+  asyncHandler(async (_req, res) => {
+    const data = await listVaultUnlockHistory();
+    sendSuccess({ res, data });
+  }),
+);
+
+vaultRouter.post(
+  '/emergency-unlock',
+  verifyJwt,
+  requireRole('HOSPITAL_STAFF'),
+  validateBody(emergencyVaultUnlockSchema),
+  asyncHandler(async (req, res) => {
+    const data = await emergencyRareBloodVaultUnlock({
+      requesterId: req.user!.userId,
+      input: req.body,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({
+      res,
+      data,
+      message: 'Đã mở két khẩn cấp. Thông tin chỉ hiển thị trong 15 phút và thao tác đã được ghi nhận.',
+    });
+  }),
+);
+
 vaultRouter.post(
   '/request-unlock',
   verifyJwt,
-  requireRole('ADMIN'),
+  requireRole('ADMIN', 'HOSPITAL_STAFF'),
   validateBody(requestVaultUnlockSchema),
   asyncHandler(async (req, res) => {
     const input = req.body as RequestVaultUnlockInput;
@@ -121,31 +152,34 @@ vaultRouter.post(
       res,
       data,
       statusCode: 201,
-      message: 'Đã gửi yêu cầu mở két và phát mã OTP riêng cho lãnh đạo phê duyệt',
+      message: 'Đã gửi yêu cầu mở két; mã OTP đã được gửi qua email để nhập ở Bước 3',
     });
   }),
 );
 
 vaultRouter.post(
-  '/approve',
+  '/unlock-with-otp',
   verifyJwt,
-  requireApprover,
-  validateBody(approveVaultUnlockSchema),
+  requireRole('ADMIN', 'HOSPITAL_STAFF'),
+  validateBody(vaultOtpUnlockSchema),
   asyncHandler(async (req, res) => {
-    const input = req.body as ApproveVaultUnlockInput;
-    const data = await approveRareBloodVaultUnlock({
-      approverId: req.user!.userId,
-      input,
+    const data = await unlockRareBloodVaultWithOtp({
+      requesterId: req.user!.userId,
+      input: req.body,
       ip: req.ip ?? null,
     });
-    sendSuccess({ res, data, message: 'Phê duyệt mở két máu hiếm thành công (hiệu lực 15 phút)' });
+    sendSuccess({
+      res,
+      data,
+      message: 'OTP hợp lệ; đã mở quyền xem thông tin trong 15 phút',
+    });
   }),
 );
 
 vaultRouter.get(
   '/:requestId/reveal',
   verifyJwt,
-  requireRole('ADMIN'),
+  requireRole('ADMIN', 'HOSPITAL_STAFF'),
   validateParams(requestIdParamSchema),
   asyncHandler(async (req, res) => {
     const data = await revealRareBloodVaultContact({

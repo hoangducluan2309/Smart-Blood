@@ -195,6 +195,73 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
+-- sp_UnlockRareBloodVaultWithOtp: requester verifies emailed OTP to unlock
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_UnlockRareBloodVaultWithOtp
+    @RequestId UNIQUEIDENTIFIER,
+    @RequesterId UNIQUEIDENTIFIER,
+    @GrantMinutes INT = 15,
+    @DiaChiIP VARCHAR(45) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @StoredRequesterId UNIQUEIDENTIFIER;
+        DECLARE @CurrentStatus VARCHAR(20);
+        DECLARE @MaBenhAn NVARCHAR(50);
+
+        SELECT
+            @StoredRequesterId = requesterId,
+            @CurrentStatus = trangThai,
+            @MaBenhAn = maBenhAn
+        FROM dbo.VaultUnlockRequests WITH (UPDLOCK, ROWLOCK)
+        WHERE id = @RequestId;
+
+        IF @StoredRequesterId IS NULL
+            THROW 50044, N'Không tìm thấy yêu cầu mở két máu hiếm.', 1;
+
+        IF @StoredRequesterId <> @RequesterId
+            THROW 50047, N'Chỉ người gửi yêu cầu mới được xác minh OTP mở két.', 1;
+
+        IF @CurrentStatus <> 'PENDING'
+            THROW 50046, N'Yêu cầu mở két không còn ở trạng thái chờ xác minh OTP.', 1;
+
+        DECLARE @NowUTC DATETIME2(3) = SYSUTCDATETIME();
+        DECLARE @ExpiresAt DATETIME2(3) = DATEADD(MINUTE, @GrantMinutes, @NowUTC);
+
+        UPDATE dbo.VaultUnlockRequests
+        SET trangThai = 'APPROVED',
+            approvedAt = @NowUTC,
+            expiresAt = @ExpiresAt
+        WHERE id = @RequestId;
+
+        DECLARE @LogDetail NVARCHAR(500) = CONCAT(
+            N'requestId=', @RequestId,
+            N'; requesterId=', @RequesterId,
+            N'; maBenhAn=', @MaBenhAn,
+            N'; expiresAt=', CONVERT(NVARCHAR(30), @ExpiresAt, 127)
+        );
+        EXEC dbo.sp_WriteAuditLog @RequesterId, 'VAULT_UNLOCK_OTP_VERIFIED', @LogDetail, @DiaChiIP;
+
+        COMMIT TRANSACTION;
+
+        SELECT id AS requestId, requesterId, approverId, donorId, maBenhAn,
+            trangThai, approvedAt, expiresAt
+        FROM dbo.VaultUnlockRequests
+        WHERE id = @RequestId;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- ----------------------------------------------------------------------------
 -- sp_ApproveVaultUnlock: Buoc 2 mo ket (Nguoi phe duyet khac voi nguoi yeu cau)
 -- ----------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE dbo.sp_ApproveVaultUnlock
@@ -248,6 +315,74 @@ BEGIN
         COMMIT TRANSACTION;
 
         SELECT id AS requestId, requesterId, approverId, donorId, maBenhAn, trangThai, approvedAt, expiresAt
+        FROM dbo.VaultUnlockRequests
+        WHERE id = @RequestId;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- sp_EmergencyUnlockRareBloodVault: Mo khan cap voi xac nhan trach nhiem
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_EmergencyUnlockRareBloodVault
+    @RequesterId UNIQUEIDENTIFIER,
+    @DonorId UNIQUEIDENTIFIER,
+    @MaBenhAn NVARCHAR(50),
+    @ResponsibilityConfirmed BIT,
+    @NguoiMoHoTen NVARCHAR(150) = NULL,
+    @NguoiMoId VARCHAR(50) = NULL,
+    @LyDoMo NVARCHAR(500) = NULL,
+    @DiaChiIP VARCHAR(45) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF ISNULL(@ResponsibilityConfirmed, 0) <> 1
+        THROW 50049, N'Bác sĩ phải xác nhận chịu trách nhiệm khi mở két khẩn cấp.', 1;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.RareBloodVault WHERE donorId = @DonorId)
+            THROW 50043, N'Người hiến không có hồ sơ trong Két máu hiếm.', 1;
+
+        DECLARE @RequestId UNIQUEIDENTIFIER = NEWID();
+        DECLARE @NowUTC DATETIME2(3) = SYSUTCDATETIME();
+        DECLARE @ExpiresAt DATETIME2(3) = DATEADD(MINUTE, 15, @NowUTC);
+        DECLARE @CleanHoTen NVARCHAR(150) = NULLIF(LTRIM(RTRIM(@NguoiMoHoTen)), N'');
+        DECLARE @CleanId VARCHAR(50) = NULLIF(LTRIM(RTRIM(@NguoiMoId)), '');
+        DECLARE @CleanLyDo NVARCHAR(500) = NULLIF(LTRIM(RTRIM(@LyDoMo)), N'');
+
+        INSERT INTO dbo.VaultUnlockRequests (
+            id, requesterId, donorId, maBenhAn, trangThai, approvedAt, expiresAt,
+            nguoiMoHoTen, nguoiMoId, lyDoMo
+        )
+        VALUES (
+            @RequestId, @RequesterId, @DonorId, @MaBenhAn, 'APPROVED', @NowUTC, @ExpiresAt,
+            @CleanHoTen, @CleanId, @CleanLyDo
+        );
+
+        DECLARE @LogDetail NVARCHAR(1000) = CONCAT(
+            N'requestId=', @RequestId,
+            N'; donorId=', @DonorId,
+            N'; maBenhAn=', @MaBenhAn,
+            N'; responsibilityConfirmed=true',
+            CASE WHEN @CleanHoTen IS NOT NULL THEN CONCAT(N'; openerName=', REPLACE(@CleanHoTen, N';', N',')) ELSE N'' END,
+            CASE WHEN @CleanId IS NOT NULL THEN CONCAT(N'; openerId=', REPLACE(@CleanId, ';', ',')) ELSE N'' END,
+            CASE WHEN @CleanLyDo IS NOT NULL THEN CONCAT(N'; reason=', REPLACE(@CleanLyDo, N';', N',')) ELSE N'' END,
+            N'; expiresAt=', CONVERT(NVARCHAR(30), @ExpiresAt, 127)
+        );
+        EXEC dbo.sp_WriteAuditLog @RequesterId, 'VAULT_EMERGENCY_UNLOCKED', @LogDetail, @DiaChiIP;
+
+        COMMIT TRANSACTION;
+
+        SELECT id AS requestId, requesterId, donorId, maBenhAn, trangThai, approvedAt, expiresAt,
+               nguoiMoHoTen, nguoiMoId, lyDoMo
         FROM dbo.VaultUnlockRequests
         WHERE id = @RequestId;
     END TRY

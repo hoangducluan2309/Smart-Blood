@@ -89,14 +89,14 @@ async function runClinicalAndRapid(checkInId: string): Promise<string> {
     canNang: 56, theTichDuocPhep: 350, ketLuan: 'DAT',
   };
   await apiRequest(baseUrl, {
-    method: 'POST', path: '/api/v1/medical/exam/clinical', token: staffToken, body: clinBody,
+    method: 'POST', path: '/api/v1/medical/exam/clinical', token: doctorDongNaiToken, body: clinBody,
   });
   const rapidBody = {
     checkInId, hemoglobin: 13.5, testHbsAg: 'AM_TINH', testHCV: 'AM_TINH',
     testHIV: 'AM_TINH', nhomMauXacNhan: 'AB', rhFactor: '-',
   };
   const rapid = await apiRequest<{ donorId: string }>(baseUrl, {
-    method: 'POST', path: '/api/v1/medical/exam/rapid-test', token: staffToken, body: rapidBody,
+    method: 'POST', path: '/api/v1/medical/exam/rapid-test', token: doctorDongNaiToken, body: rapidBody,
   });
   return rapid.body.data!.donorId;
 }
@@ -109,13 +109,13 @@ async function completeRareBloodDonation(eventId: string, cccd: string) {
   const bag = await apiRequest<{ bloodBagId: string; maVachTuiMau: string }>(baseUrl, {
     method: 'POST',
     path: '/api/v1/medical/blood-bag/collect',
-    token: staffToken,
+    token: doctorDongNaiToken,
     body: { checkInId, theTichThucTe: 350 },
   });
   await apiRequest(baseUrl, {
     method: 'POST',
     path: `/api/v1/inventory/blood-bag/${bag.body.data!.bloodBagId}/lab-result`,
-    token: staffToken,
+    token: doctorDongNaiToken,
     body: { ketQuaSangLoc: 'DAT', nhomMauChinhThuc: 'AB', rhFactorChinhThuc: '-' },
   });
   return { donorId, maVachTuiMau: bag.body.data!.maVachTuiMau };
@@ -185,10 +185,27 @@ describe('integration: medical rules, 84-day boundary & wrong DOB', () => {
     const eventId = await createActiveEvent();
     const cccd = `075092${crypto.randomInt(100000, 999999)}`;
     const sub = await submitDonor({ eventId, cccd });
-    const deferRes = await apiRequest<{ buocHienTai: string }>(baseUrl, {
+    // Ensure Red Cross staff cannot perform clinical exams (RBAC)
+    const forbiddenRes = await apiRequest<{ buocHienTai: string }>(baseUrl, {
       method: 'POST',
       path: '/api/v1/medical/exam/clinical',
       token: staffToken,
+      body: {
+        checkInId: sub.checkInId,
+        huyetApTamThu: 120,
+        huyetApTamTruong: 80,
+        nhipTim: 75,
+        canNang: 60,
+        theTichDuocPhep: 350,
+        ketLuan: 'DAT',
+      },
+    });
+    assert.equal(forbiddenRes.status, 403);
+
+    const deferRes = await apiRequest<{ buocHienTai: string }>(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/medical/exam/clinical',
+      token: doctorDongNaiToken,
       body: {
         checkInId: sub.checkInId,
         huyetApTamThu: 175,
@@ -206,7 +223,7 @@ describe('integration: medical rules, 84-day boundary & wrong DOB', () => {
 });
 
 describe('integration: vault zero-trust & cross-hospital IDOR', () => {
-  it('should seal rare contact info, reject self-approve, and block expired grant', async () => {
+  it('should seal rare contact info, unlock with emailed OTP, and block expired grants', async () => {
     const eventId = await createActiveEvent();
     const cccd = `075091${crypto.randomInt(100000, 999999)}`;
     const { donorId, maVachTuiMau } = await completeRareBloodDonation(eventId, cccd);
@@ -219,40 +236,119 @@ describe('integration: vault zero-trust & cross-hospital IDOR', () => {
     assert.equal(donorRow.recordset[0]?.soDienThoai, null);
     assert.equal(donorRow.recordset[0]?.diaChi, null);
 
-    const reqUnlock = await apiRequest<{ requestId: string }>(baseUrl, {
+    const reqUnlock = await apiRequest<{ requestId: string; otpSentTo?: string }>(baseUrl, {
       method: 'POST',
       path: '/api/v1/vault/request-unlock',
       token: adminToken,
       body: { donorId, maBenhAn: 'BA-SEC-01' },
     });
+    assert.equal(reqUnlock.status, 201, JSON.stringify(reqUnlock.body));
     const requestId = reqUnlock.body.data!.requestId;
+    assert.equal(reqUnlock.body.data!.otpSentTo, 'hoangdluan@gmail.com');
     const otp = memoryStore.get<{ otp: string }>(`otp:vault:${requestId}`)!.otp;
 
-    const nonApprover = await apiRequest(baseUrl, {
+    const otpUnlock = await apiRequest(baseUrl, {
       method: 'POST',
-      path: '/api/v1/vault/approve',
+      path: '/api/v1/vault/unlock-with-otp',
       token: adminToken,
       body: { requestId, otp },
     });
-    assert.equal(nonApprover.status, 403);
-    assert.equal(nonApprover.body.error?.code, 'APPROVER_REQUIRED');
+    assert.equal(otpUnlock.status, 200, JSON.stringify(otpUnlock.body));
 
-    const okApprove = await apiRequest(baseUrl, {
+    const doctorRequest = await apiRequest<{ requestId: string }>(baseUrl, {
       method: 'POST',
-      path: '/api/v1/vault/approve',
-      token: directorToken,
-      body: { requestId, otp },
+      path: '/api/v1/vault/request-unlock',
+      token: doctorDongNaiToken,
+      body: { donorId, maBenhAn: 'BA-SEC-DOCTOR-01' },
     });
-    assert.equal(okApprove.status, 200);
+    assert.equal(doctorRequest.status, 201, JSON.stringify(doctorRequest.body));
+    const doctorRequestId = doctorRequest.body.data!.requestId;
+    const doctorOtp = memoryStore.get<{ otp: string }>(`otp:vault:${doctorRequestId}`)!.otp;
 
-    const soloApproverReq = await apiRequest(baseUrl, {
+    const wrongRequesterUnlock = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/vault/unlock-with-otp',
+      token: directorToken,
+      body: { requestId: doctorRequestId, otp: doctorOtp },
+    });
+    assert.equal(wrongRequesterUnlock.status, 403);
+    assert.equal(wrongRequesterUnlock.body.error?.code, 'VAULT_ACCESS_DENIED');
+
+    const doctorOtpUnlock = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/vault/unlock-with-otp',
+      token: doctorDongNaiToken,
+      body: { requestId: doctorRequestId, otp: doctorOtp },
+    });
+    assert.equal(doctorOtpUnlock.status, 200, JSON.stringify(doctorOtpUnlock.body));
+
+    const doctorReveal = await apiRequest(baseUrl, {
+      method: 'GET',
+      path: `/api/v1/vault/${doctorRequestId}/reveal`,
+      token: doctorDongNaiToken,
+    });
+    assert.equal(doctorReveal.status, 200);
+
+    const emergencyConsentRequired = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/vault/emergency-unlock',
+      token: doctorDongNaiToken,
+      body: {
+        donorId,
+        maBenhAn: 'BA-SEC-EMERGENCY-01',
+        openerName: 'BS. Trần Văn Bình',
+        openerIdNumber: 'BS-DN-108',
+        reason: 'Ca phẫu thuật cấp cứu cần máu hiếm ngay',
+        responsibilityConfirmed: false,
+      },
+    });
+    assert.equal(emergencyConsentRequired.status, 422);
+
+    const emergencyUnlock = await apiRequest<{ requestId: string }>(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/vault/emergency-unlock',
+      token: doctorDongNaiToken,
+      body: {
+        donorId,
+        maBenhAn: 'BA-SEC-EMERGENCY-01',
+        openerName: 'BS. Trần Văn Bình',
+        openerIdNumber: 'BS-DN-108',
+        reason: 'Ca phẫu thuật cấp cứu cần máu hiếm ngay',
+        responsibilityConfirmed: true,
+      },
+    });
+    assert.equal(emergencyUnlock.status, 200, JSON.stringify(emergencyUnlock.body));
+
+    const emergencyReveal = await apiRequest(baseUrl, {
+      method: 'GET',
+      path: `/api/v1/vault/${emergencyUnlock.body.data!.requestId}/reveal`,
+      token: doctorDongNaiToken,
+    });
+    assert.equal(emergencyReveal.status, 200);
+
+    const redCrossRequest = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/vault/request-unlock',
+      token: staffToken,
+      body: { donorId, maBenhAn: 'BA-SEC-STAFF-01' },
+    });
+    assert.equal(redCrossRequest.status, 403);
+
+    const noApproverRequired = await apiRequest<{ requestId: string }>(baseUrl, {
       method: 'POST',
       path: '/api/v1/vault/request-unlock',
       token: directorToken,
       body: { donorId, maBenhAn: 'BA-SEC-02' },
     });
-    assert.equal(soloApproverReq.status, 409);
-    assert.equal(soloApproverReq.body.error?.code, 'NO_AVAILABLE_APPROVER');
+    assert.equal(noApproverRequired.status, 201, JSON.stringify(noApproverRequired.body));
+    const soloOtp = memoryStore.get<{ otp: string }>(`otp:vault:${noApproverRequired.body.data!.requestId}`)!.otp;
+    const soloUnlock = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/vault/unlock-with-otp',
+      token: directorToken,
+      body: { requestId: noApproverRequired.body.data!.requestId, otp: soloOtp },
+    });
+    assert.equal(soloUnlock.status, 200, JSON.stringify(soloUnlock.body));
 
     runAdminSql(
       `UPDATE dbo.VaultUnlockRequests SET expiresAt = DATEADD(MINUTE, -1, SYSUTCDATETIME())`
@@ -385,6 +481,74 @@ describe('integration: brute-force lock & admin user unlock management', () => {
     assert.equal(blockedLogin.body.error?.code, 'ACCOUNT_LOCKED_BY_ADMIN');
   });
 
+  it('should support admin user stats, hospital list, user creation, and role updates', async () => {
+    // 1. Stats
+    const statsRes = await apiRequest<{
+      totalUsers: number;
+      activeUsers: number;
+      adminUsers: number;
+    }>(baseUrl, {
+      method: 'GET',
+      path: '/api/v1/admin/users/stats',
+      token: adminToken,
+    });
+    assert.equal(statsRes.status, 200);
+    assert.ok(statsRes.body.data!.totalUsers >= 5);
+    assert.ok(statsRes.body.data!.adminUsers >= 2);
+
+    // 2. Hospitals
+    const hospRes = await apiRequest<Array<{ id: string; tenBenhVien: string }>>(baseUrl, {
+      method: 'GET',
+      path: '/api/v1/hospital/hospitals',
+      token: adminToken,
+    });
+    assert.equal(hospRes.status, 200);
+    assert.ok(hospRes.body.data!.length >= 2);
+    const firstHospId = hospRes.body.data![0]!.id;
+
+    // 3. Create user
+    const uniqueEmail = `admincreated.${Date.now()}@smartblood-test.vn`;
+    const createRes = await apiRequest<{ id: string; email: string; vaiTro: string }>(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/admin/users',
+      token: adminToken,
+      body: {
+        email: uniqueEmail,
+        matKhau: 'SmartBlood@2026',
+        vaiTro: 'RED_CROSS_STAFF',
+        hospitalId: null,
+        laNguoiPheDuyet: false,
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const newId = createRes.body.data!.id;
+
+    // 4. Update role
+    const updateRoleRes = await apiRequest<{ vaiTro: string; hospitalId: string }>(baseUrl, {
+      method: 'PATCH',
+      path: `/api/v1/admin/users/${newId}/role`,
+      token: adminToken,
+      body: {
+        vaiTro: 'HOSPITAL_STAFF',
+        hospitalId: firstHospId,
+        laNguoiPheDuyet: false,
+      },
+    });
+    assert.equal(updateRoleRes.status, 200);
+    assert.equal(updateRoleRes.body.data?.vaiTro, 'HOSPITAL_STAFF');
+    assert.equal(updateRoleRes.body.data?.hospitalId, firstHospId);
+
+    // 5. Query with search filter
+    const searchRes = await apiRequest<{ items: Array<{ email: string }> }>(baseUrl, {
+      method: 'GET',
+      path: `/api/v1/admin/users?q=${encodeURIComponent(uniqueEmail)}`,
+      token: adminToken,
+    });
+    assert.equal(searchRes.status, 200);
+    assert.equal(searchRes.body.data?.items.length, 1);
+    assert.equal(searchRes.body.data?.items[0]?.email, uniqueEmail);
+  });
+
   it('should support full donor registration with personal info, /auth/me, and profile update', async () => {
     const rawCccd = `079${Date.now().toString().slice(-9)}`;
     const email = `newdonor.${rawCccd}@smartblood-test.vn`;
@@ -461,5 +625,111 @@ describe('integration: brute-force lock & admin user unlock management', () => {
     assert.equal(updateRes.status, 200);
     assert.equal(updateRes.body.data?.soDienThoai, '0987654321');
     assert.equal(updateRes.body.data?.diaChi, '456 Cách Mạng Tháng 8, Biên Hòa, Đồng Nai');
+
+    // 3. Dang ky lai voi CCCD da co tai khoan phai bao loi 400
+    const dupCccdRes = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/auth/register-donor',
+      body: {
+        cccd: rawCccd,
+        ngaySinh: '1995-10-20',
+        email: `another.${rawCccd}@smartblood-test.vn`,
+        matKhau: 'NewPass@2026',
+        hoTen: 'Trần Văn Mới',
+        gioiTinh: 'NAM',
+        soDienThoai: '0912345678',
+        diaChi: '123 Đường 30/4, Biên Hòa',
+      },
+    });
+    assert.equal(dupCccdRes.status, 400);
+
+    // 4. So dien thoai khong dung 10 so phai bao loi 422
+    const invalidPhoneRes = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/auth/register-donor',
+      body: {
+        cccd: `079${Date.now().toString().slice(-9)}`,
+        ngaySinh: '1995-10-20',
+        email: `phoneerr.${Date.now()}@smartblood-test.vn`,
+        matKhau: 'NewPass@2026',
+        soDienThoai: '09123456789',
+      },
+    });
+    assert.equal(invalidPhoneRes.status, 422);
+
+    // 5. CCCD khong dung 12 so phai bao loi 422
+    const invalidCccdRes = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/auth/register-donor',
+      body: {
+        cccd: '12345678901',
+        ngaySinh: '1995-10-20',
+        email: `cccderr.${Date.now()}@smartblood-test.vn`,
+        matKhau: 'NewPass@2026',
+      },
+    });
+    assert.equal(invalidCccdRes.status, 422);
+  });
+
+  it('should support editing medical record and quick volume selection', async () => {
+    const eventId = await createActiveEvent();
+    const cccd = `07509${Math.floor(1000000 + Math.random() * 9000000)}`;
+    const donorRes = await submitDonor({
+      eventId,
+      cccd,
+      hoTen: 'Phạm Y Tế Mới',
+      ngaySinh: '1992-05-15',
+    });
+    assert.equal(donorRes.status, 201, JSON.stringify(donorRes));
+    const checkInId = donorRes.checkInId!;
+
+    // 1. Quick volume selection (Doctor)
+    const volRes = await apiRequest<{ luongMauDangKy: number }>(baseUrl, {
+      method: 'PATCH',
+      path: `/api/v1/medical/quick-volume/${checkInId}`,
+      token: doctorDongNaiToken,
+      body: { theTich: 450 },
+    });
+    assert.equal(volRes.status, 200, JSON.stringify(volRes.body));
+    assert.equal(volRes.body.data?.luongMauDangKy, 450);
+
+    // 2. Edit medical record (Doctor)
+    const editRes = await apiRequest<{ buocHienTai: string; luongMauDangKy: number }>(baseUrl, {
+      method: 'PUT',
+      path: '/api/v1/medical/exam/edit',
+      token: doctorDongNaiToken,
+      body: {
+        checkInId,
+        huyetApTamThu: 118,
+        huyetApTamTruong: 78,
+        nhipTim: 74,
+        canNang: 68,
+        theTichDuocPhep: 450,
+        ketLuan: 'DAT',
+        hemoglobin: 14.2,
+        testHbsAg: 'AM_TINH',
+        testHCV: 'AM_TINH',
+        testHIV: 'AM_TINH',
+        nhomMauXacNhan: 'O',
+        rhFactor: '+',
+        buocHienTai: 'CHO_LAY_MAU',
+      },
+    });
+    assert.equal(editRes.status, 200);
+    assert.equal(editRes.body.data?.buocHienTai, 'CHO_LAY_MAU');
+    assert.equal(editRes.body.data?.luongMauDangKy, 450);
+
+    // 3. Verify queue has updated record
+    const qRes = await apiRequest<Array<{ checkInId: string; buocHienTai: string; barcode: string; cccd: string }>>(baseUrl, {
+      method: 'GET',
+      path: `/api/v1/medical/queue/${eventId}`,
+      token: staffToken,
+    });
+    assert.equal(qRes.status, 200);
+    const item = qRes.body.data?.find((i) => i.checkInId === checkInId);
+    assert.ok(item);
+    assert.equal(item.buocHienTai, 'CHO_LAY_MAU');
+    assert.ok(item.barcode && item.barcode.startsWith('BAG-'));
+    assert.equal(item.cccd, cccd);
   });
 });

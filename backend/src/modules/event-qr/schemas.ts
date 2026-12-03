@@ -21,6 +21,7 @@ export const listEventsQuerySchema = z.object({
   trangThai: z.enum(['UPCOMING', 'ACTIVE', 'COMPLETED', 'CANCELLED']).optional(),
   search: z.string().trim().max(100).optional(),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
+  sortBy: z.enum(['createdAt', 'ngayToChuc']).default('createdAt'),
 });
 
 export const updateEventStatusSchema = z.object({
@@ -29,9 +30,34 @@ export const updateEventStatusSchema = z.object({
 
 export const qrDownloadQuerySchema = z.object({
   format: z.enum(['png', 'svg', 'pdf']).default('png'),
+  baseUrl: z.string().optional(),
 });
 
+export const listApprovalsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.enum(['10', '20', '50', 'all']).default('20'),
+  eventId: z.string().uuid().optional(),
+  trangThaiDuyet: z.enum(['ALL', 'CHO_DUYET', 'DA_DUYET', 'TU_CHOI']).default('ALL'),
+  search: z.string().trim().optional(),
+});
+
+export const updateApprovalSchema = z.object({
+  trangThaiDuyet: z.enum(['DA_DUYET', 'TU_CHOI']),
+  ghiChuDuyet: z.string().trim().max(255).optional(),
+});
+
+export const bulkApproveSchema = z.object({
+  checkInIds: z.array(z.string().uuid()).optional(),
+  eventId: z.string().uuid().optional(),
+});
+
+export const updateEventSchema = createEventSchema;
+
 export type CreateEventInput = z.infer<typeof createEventSchema>;
+export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 export type ListEventsQuery = z.infer<typeof listEventsQuerySchema>;
 export type UpdateEventStatusInput = z.infer<typeof updateEventStatusSchema>;
 export type QrDownloadQuery = z.infer<typeof qrDownloadQuerySchema>;
+export type ListApprovalsQuery = z.infer<typeof listApprovalsQuerySchema>;
+export type UpdateApprovalInput = z.infer<typeof updateApprovalSchema>;
+export type BulkApproveInput = z.infer<typeof bulkApproveSchema>;

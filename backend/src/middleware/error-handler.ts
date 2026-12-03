@@ -14,6 +14,7 @@ const SP_ERROR_MAP: Readonly<Record<number, { statusCode: number; code: string }
   50010: { statusCode: 422, code: 'EVENT_DATE_IN_PAST' },
   50011: { statusCode: 422, code: 'INVALID_EVENT_TIME_RANGE' },
   50012: { statusCode: 404, code: 'EVENT_NOT_FOUND' },
+  50013: { statusCode: 409, code: 'EVENT_HAS_CHECKINS' },
   50020: { statusCode: 422, code: 'DATA_CONSENT_REQUIRED' },
   50021: { statusCode: 404, code: 'EVENT_NOT_FOUND' },
   50022: { statusCode: 409, code: 'EVENT_CLOSED' },
@@ -42,6 +43,7 @@ const SP_ERROR_MAP: Readonly<Record<number, { statusCode: number; code: string }
   50053: { statusCode: 404, code: 'BLOOD_BAG_NOT_FOUND' },
   50054: { statusCode: 409, code: 'BLOOD_BAG_NOT_IN_TRANSIT' },
   50055: { statusCode: 400, code: 'WRONG_DESTINATION_HOSPITAL' },
+  50057: { statusCode: 400, code: 'INVALID_PARTNER_HOSPITAL' },
   50060: { statusCode: 409, code: 'EMAIL_ALREADY_EXISTS' },
   50061: { statusCode: 400, code: 'DONOR_VERIFICATION_FAILED' },
   50062: { statusCode: 400, code: 'DONOR_VERIFICATION_FAILED' },
@@ -50,6 +52,9 @@ const SP_ERROR_MAP: Readonly<Record<number, { statusCode: number; code: string }
   50065: { statusCode: 400, code: 'CANNOT_LOCK_SELF' },
   50066: { statusCode: 403, code: 'FORBIDDEN_ADMIN_ACTION' },
   50067: { statusCode: 422, code: 'MISSING_DONOR_PROFILE_FIELDS' },
+  50068: { statusCode: 400, code: 'DONOR_ALREADY_DONATED_OR_EXISTS' },
+  50071: { statusCode: 404, code: 'DISPATCH_NOT_FOUND' },
+  50072: { statusCode: 409, code: 'DISPATCH_ALREADY_RECEIVED' },
 };
 
 function mapDatabaseError(err: unknown): AppError | null {

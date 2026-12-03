@@ -11,7 +11,7 @@ const dateSchema = z
 
 export const lookupCccdSchema = z.object({
   cccd: cccdSchema,
-  ngaySinh: dateSchema,
+  ngaySinh: dateSchema.optional(),
 });
 
 export const submitCheckInSchema = z.object({

@@ -7,37 +7,58 @@ import { asyncHandler } from '../../shared/async-handler.js';
 import { sendSuccess } from '../../shared/response.js';
 import {
   dispatchBloodBagsSchema,
+  dispatchIdParamSchema,
+  dispatchSingleBloodBagSchema,
   emergencyAlertSchema,
   emergencyIdParamSchema,
   listDispatchesQuerySchema,
+  updateDispatchSchema,
   verifyAndReceiveSchema,
   type DispatchBloodBagsInput,
+  type DispatchSingleBloodBagInput,
   type EmergencyAlertInput,
   type ListDispatchesQuery,
+  type UpdateDispatchInput,
   type VerifyAndReceiveInput,
 } from './schemas.js';
 import {
   acknowledgeEmergencyAlert,
+  deleteBloodDispatch,
   dispatchBloodBagsFefo,
+  dispatchSingleBloodBag,
+  getBloodBagLookup,
   getHospitalInventoryOverview,
+  listActiveBagsForUser,
+  listAllHospitals,
   listDispatchesForUser,
   listEmergencyRequestsForUser,
   triggerEmergencyAlert,
+  updateBloodDispatch,
   verifyAndReceiveBloodBag,
 } from './service.js';
 
 export const hospitalRouter = Router();
 export const emergencyRouter = Router();
 
+hospitalRouter.get(
+  '/hospitals',
+  verifyJwt,
+  asyncHandler(async (_req, res) => {
+    const data = await listAllHospitals();
+    sendSuccess({ res, data });
+  }),
+);
+
 emergencyRouter.post(
   '/:id/acknowledge',
   verifyJwt,
-  requireRole('RED_CROSS_STAFF', 'ADMIN'),
+  requireRole('RED_CROSS_STAFF', 'ADMIN', 'HOSPITAL_STAFF'),
   validateParams(emergencyIdParamSchema),
   asyncHandler(async (req, res) => {
     const data = await acknowledgeEmergencyAlert({
       emergencyId: String(req.params.id),
       staffUserId: req.user!.userId,
+      user: req.user!,
       ip: req.ip ?? null,
     });
     sendSuccess({ res, data, message: 'Đã xác nhận tiếp nhận lệnh cấp cứu' });
@@ -57,13 +78,14 @@ hospitalRouter.get(
 hospitalRouter.post(
   '/emergency-alert',
   verifyJwt,
-  requireRole('HOSPITAL_STAFF'),
+  requireRole('HOSPITAL_STAFF', 'ADMIN'),
   emergencyAlertLimiter,
   validateBody(emergencyAlertSchema),
   asyncHandler(async (req, res) => {
     const input = req.body as EmergencyAlertInput;
     const data = await triggerEmergencyAlert({
       requesterUserId: req.user!.userId,
+      user: req.user!,
       input,
       ip: req.ip ?? null,
     });
@@ -84,12 +106,13 @@ hospitalRouter.get(
 hospitalRouter.post(
   '/emergency/:id/acknowledge',
   verifyJwt,
-  requireRole('RED_CROSS_STAFF', 'ADMIN'),
+  requireRole('RED_CROSS_STAFF', 'ADMIN', 'HOSPITAL_STAFF'),
   validateParams(emergencyIdParamSchema),
   asyncHandler(async (req, res) => {
     const data = await acknowledgeEmergencyAlert({
       emergencyId: String(req.params.id),
       staffUserId: req.user!.userId,
+      user: req.user!,
       ip: req.ip ?? null,
     });
     sendSuccess({ res, data, message: 'Đã xác nhận tiếp nhận lệnh cấp cứu' });
@@ -112,6 +135,22 @@ hospitalRouter.post(
   }),
 );
 
+hospitalRouter.post(
+  '/dispatch-bag',
+  verifyJwt,
+  requireRole('ADMIN', 'HOSPITAL_STAFF'),
+  validateBody(dispatchSingleBloodBagSchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as DispatchSingleBloodBagInput;
+    const data = await dispatchSingleBloodBag({
+      input,
+      dispatchedBy: req.user!.userId,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({ res, data, statusCode: 201, message: 'Xuất kho điều phối túi máu thành công' });
+  }),
+);
+
 hospitalRouter.get(
   '/dispatches',
   verifyJwt,
@@ -124,10 +163,47 @@ hospitalRouter.get(
   }),
 );
 
+hospitalRouter.put(
+  '/dispatches/:id',
+  verifyJwt,
+  requireRole('ADMIN', 'RED_CROSS_STAFF'),
+  validateParams(dispatchIdParamSchema),
+  validateBody(updateDispatchSchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as UpdateDispatchInput;
+    const data = await updateBloodDispatch({
+      dispatchId: String(req.params.id),
+      input,
+      updatedBy: req.user!.userId,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({ res, data, message: 'Đã cập nhật thông tin chuyến điều phối và đồng bộ kho máu' });
+  }),
+);
+
+hospitalRouter.delete(
+  '/dispatches/:id',
+  verifyJwt,
+  requireRole('ADMIN', 'RED_CROSS_STAFF'),
+  validateParams(dispatchIdParamSchema),
+  asyncHandler(async (req, res) => {
+    const data = await deleteBloodDispatch({
+      dispatchId: String(req.params.id),
+      deletedBy: req.user!.userId,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({
+      res,
+      data,
+      message: `Đã xóa chuyến điều phối và hoàn trả ${data.releasedBags.length} túi máu về kho`,
+    });
+  }),
+);
+
 hospitalRouter.post(
   '/verify-and-receive',
   verifyJwt,
-  requireRole('HOSPITAL_STAFF'),
+  requireRole('HOSPITAL_STAFF', 'ADMIN'),
   validateBody(verifyAndReceiveSchema),
   asyncHandler(async (req, res) => {
     const input = req.body as VerifyAndReceiveInput;
@@ -141,5 +217,24 @@ hospitalRouter.post(
       data,
       message: 'Xác nhận nhập kho bệnh viện thành công và đã gửi lời cảm ơn người hiến',
     });
+  }),
+);
+
+hospitalRouter.get(
+  '/blood-bag/lookup/:code',
+  verifyJwt,
+  asyncHandler(async (req, res) => {
+    const data = await getBloodBagLookup(String(req.params.code));
+    sendSuccess({ res, data });
+  }),
+);
+
+hospitalRouter.get(
+  '/blood-bags/active',
+  verifyJwt,
+  requireRole('ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'),
+  asyncHandler(async (req, res) => {
+    const data = await listActiveBagsForUser(req.user!);
+    sendSuccess({ res, data });
   }),
 );

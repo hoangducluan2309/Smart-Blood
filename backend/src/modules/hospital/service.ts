@@ -1,24 +1,35 @@
 import { env } from '../../config/env.js';
 import { getCompatibleDonorBloodGroups } from '../../config/medical-thresholds.js';
 import { domainEvents } from '../../shared/domain-events.js';
+import { AppError } from '../../shared/app-error.js';
 import { logger } from '../../shared/logger.js';
 import { sendEmail } from '../../shared/mailer.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
 import type { AuthUser } from '../../types/domain.js';
 import { getInventoryOverview } from '../inventory-vault/service.js';
+import { isEmergencyFromPartnerHospital, resolveEmergencyHospitalId } from './sos-access.js';
 import {
   callAcknowledgeEmergencyRequest,
   callCreateEmergencyRequest,
+  callDeleteBloodDispatch,
   callDispatchBloodBagsFefo,
+  callDispatchSingleBloodBag,
   callHospitalReceiveBloodBag,
+  callUpdateBloodDispatch,
   findEmergencyAckStatus,
+  lookupBloodBagByCode,
+  lookupCheckInStickerByCode,
+  queryActiveBags,
   queryDispatches,
   queryEmergencyRequests,
+  queryHospitals,
 } from './repository.js';
 import type {
   DispatchBloodBagsInput,
+  DispatchSingleBloodBagInput,
   EmergencyAlertInput,
   ListDispatchesQuery,
+  UpdateDispatchInput,
   VerifyAndReceiveInput,
 } from './schemas.js';
 
@@ -87,10 +98,18 @@ function dispatchEmergencySideEffects(
 
 export async function triggerEmergencyAlert(options: {
   requesterUserId: string;
+  user: AuthUser;
   input: EmergencyAlertInput;
   ip: string | null;
 }) {
-  const emergency = await callCreateEmergencyRequest(options);
+  const hospitalId = resolveEmergencyHospitalId(options.user, options.input.hospitalId);
+
+  const emergency = await callCreateEmergencyRequest({
+    requesterUserId: options.requesterUserId,
+    hospitalId,
+    input: options.input,
+    ip: options.ip,
+  });
   const compatibleGroups = getCompatibleDonorBloodGroups({
     nhomMau: options.input.bloodType,
     rhFactor: options.input.rhFactor,
@@ -102,9 +121,67 @@ export async function triggerEmergencyAlert(options: {
 export async function acknowledgeEmergencyAlert(options: {
   emergencyId: string;
   staffUserId: string;
+  user: AuthUser;
   ip: string | null;
 }) {
+  if (options.user.vaiTro === 'HOSPITAL_STAFF') {
+    const emergency = await findEmergencyAckStatus(options.emergencyId);
+    if (!emergency) {
+      throw new AppError({
+        message: 'Không tìm thấy lệnh cấp cứu.',
+        statusCode: 404,
+        code: 'NOT_FOUND',
+      });
+    }
+    if (!isEmergencyFromPartnerHospital(options.user.hospitalId, emergency.hospitalId)) {
+      throw new AppError({
+        message: 'Bệnh viện chỉ được tiếp nhận lệnh SOS từ bệnh viện đối tác.',
+        statusCode: 403,
+        code: 'HOSPITAL_SOS_PARTNER_ONLY',
+      });
+    }
+  }
   return callAcknowledgeEmergencyRequest(options);
+}
+
+async function emitDispatchBatchEvents(options: {
+  dispatchId: string;
+  hospitalId: string | null | undefined;
+  groups: Array<{ nhomMau: string; rhFactor: string }>;
+  action: 'DISPATCHED' | 'DISPATCH_UPDATED';
+  units: number;
+  bienSoXe?: string | null;
+  taiXeHotline?: string | null;
+  bags: string[];
+}): Promise<string> {
+  const hospitals = await listAllHospitals();
+  const destHospital = options.hospitalId
+    ? hospitals.find((h) => h.id === options.hospitalId)
+    : undefined;
+  const tenBenhVien = destHospital?.tenBenhVien ?? 'Bệnh viện liên kết';
+
+  for (const grp of options.groups) {
+    domainEvents.emit('inventory:stock_changed', {
+      nhomMau: grp.nhomMau,
+      rhFactor: grp.rhFactor,
+      action: options.action,
+    });
+  }
+
+  domainEvents.emit('hospital:dispatch_created', {
+    dispatchId: options.dispatchId,
+    destinationHospitalId: options.hospitalId ?? '',
+    tenBenhVienXuat: 'Kho Trung tâm Hội Chữ Thập Đỏ',
+    tenBenhVien,
+    bloodType: options.groups[0]?.nhomMau ?? 'O',
+    rhFactor: options.groups[0]?.rhFactor ?? '+',
+    units: options.units,
+    bienSoXe: options.bienSoXe ?? '',
+    taiXeHotline: options.taiXeHotline ?? '',
+    bags: options.bags,
+  });
+
+  return tenBenhVien;
 }
 
 export async function dispatchBloodBagsFefo(options: {
@@ -113,11 +190,111 @@ export async function dispatchBloodBagsFefo(options: {
   ip: string | null;
 }) {
   const result = await callDispatchBloodBagsFefo(options);
+  const distinctGroups = Array.from(
+    new Map(
+      result.bags.map((bag) => [
+        `${bag.nhomMau}${bag.rhFactor}`,
+        { nhomMau: bag.nhomMau, rhFactor: bag.rhFactor },
+      ]),
+    ).values(),
+  );
+  const tenBenhVien = await emitDispatchBatchEvents({
+    dispatchId: result.dispatch.dispatchId,
+    hospitalId: options.input.hospitalId,
+    groups: distinctGroups,
+    action: 'DISPATCHED',
+    units: result.bags.length,
+    bienSoXe: options.input.bienSoXe,
+    taiXeHotline: options.input.taiXeHotline,
+    bags: result.bags.map((b) => b.maVachTuiMau),
+  });
+
+  return { ...result, tenBenhVien };
+}
+
+export async function updateBloodDispatch(options: {
+  dispatchId: string;
+  input: UpdateDispatchInput;
+  updatedBy: string;
+  ip: string | null;
+}) {
+  const result = await callUpdateBloodDispatch(options);
+  const tenBenhVien = await emitDispatchBatchEvents({
+    dispatchId: result.dispatch.dispatchId,
+    hospitalId: options.input.hospitalId,
+    groups: result.affectedGroups,
+    action: 'DISPATCH_UPDATED',
+    units: options.input.items?.reduce((acc, item) => acc + item.unitsNeeded, 0) ?? 1,
+    bienSoXe: options.input.bienSoXe,
+    taiXeHotline: options.input.taiXeHotline,
+    bags: [],
+  });
+
+  return { ...result, tenBenhVien };
+}
+
+export async function deleteBloodDispatch(options: {
+  dispatchId: string;
+  deletedBy: string;
+  ip: string | null;
+}) {
+  const result = await callDeleteBloodDispatch(options);
+
+  const distinctGroups = new Map<string, { nhomMau: string; rhFactor: string }>();
+  for (const bag of result.releasedBags) {
+    distinctGroups.set(`${bag.nhomMau}${bag.rhFactor}`, {
+      nhomMau: bag.nhomMau,
+      rhFactor: bag.rhFactor,
+    });
+  }
+  for (const grp of distinctGroups.values()) {
+    domainEvents.emit('inventory:stock_changed', {
+      nhomMau: grp.nhomMau,
+      rhFactor: grp.rhFactor,
+      action: 'DISPATCH_CANCELLED',
+    });
+  }
+  domainEvents.emit('hospital:dispatch_created', {
+    dispatchId: result.dispatch.dispatchId,
+    destinationHospitalId: result.dispatch.hospitalId,
+    tenBenhVienXuat: 'Kho Trung tâm Hội Chữ Thập Đỏ',
+    tenBenhVien: '',
+    bloodType: result.releasedBags[0]?.nhomMau ?? 'O',
+    rhFactor: result.releasedBags[0]?.rhFactor ?? '+',
+    units: 0,
+    bienSoXe: '',
+    taiXeHotline: '',
+    bags: [],
+  });
+
+  return result;
+}
+
+export async function dispatchSingleBloodBag(options: {
+  input: DispatchSingleBloodBagInput;
+  dispatchedBy: string;
+  ip: string | null;
+}) {
+  const result = await callDispatchSingleBloodBag(options);
+
   domainEvents.emit('inventory:stock_changed', {
-    nhomMau: options.input.bloodType,
-    rhFactor: options.input.rhFactor,
+    nhomMau: result.nhomMau,
+    rhFactor: result.rhFactor,
     action: 'DISPATCHED',
   });
+  domainEvents.emit('hospital:dispatch_created', {
+    dispatchId: result.dispatchId,
+    destinationHospitalId: options.input.hospitalId ?? result.hospitalId ?? '',
+    tenBenhVienXuat: result.tenBenhVienXuat,
+    tenBenhVien: result.tenBenhVien,
+    bloodType: result.nhomMau,
+    rhFactor: result.rhFactor,
+    units: 1,
+    bienSoXe: options.input.bienSoXe ?? '',
+    taiXeHotline: options.input.taiXeHotline ?? '',
+    bags: [result.maVachTuiMau],
+  });
+
   return result;
 }
 
@@ -167,6 +344,23 @@ export async function verifyAndReceiveBloodBag(options: {
   receiverUserId: string;
   ip: string | null;
 }) {
+  if (options.input.nhomMauXacNhan || options.input.rhFactorXacNhan) {
+    const existingBag = await lookupBloodBagByCode(options.input.bagCode.trim());
+    if (existingBag) {
+      const matchBlood =
+        !options.input.nhomMauXacNhan || existingBag.nhomMau === options.input.nhomMauXacNhan;
+      const matchRh =
+        !options.input.rhFactorXacNhan || existingBag.rhFactor === options.input.rhFactorXacNhan;
+      if (!matchBlood || !matchRh) {
+        throw new AppError({
+          message: `Nhóm máu đối chứng (${options.input.nhomMauXacNhan ?? ''}${options.input.rhFactorXacNhan ?? ''}) KHÔNG trùng khớp với hồ sơ túi máu (${existingBag.nhomMau}${existingBag.rhFactor})! Không thể tiếp nhận.`,
+          statusCode: 400,
+          code: 'BLOOD_GROUP_MISMATCH',
+        });
+      }
+    }
+  }
+
   const receipt = await callHospitalReceiveBloodBag(options);
   emitBagReceivedEvents(receipt);
   await sendClosedLoopThankYou({
@@ -187,16 +381,27 @@ export async function verifyAndReceiveBloodBag(options: {
   };
 }
 
+function getHospitalScopeId(user: AuthUser): string | null {
+  if (user.vaiTro !== 'HOSPITAL_STAFF') return null;
+  if (!user.hospitalId) {
+    throw new AppError({
+      message: 'Tài khoản bệnh viện chưa được liên kết với bệnh viện.',
+      statusCode: 403,
+      code: 'HOSPITAL_ACCOUNT_NOT_LINKED',
+    });
+  }
+  return user.hospitalId;
+}
+
 export async function listEmergencyRequestsForUser(user: AuthUser) {
-  const hospitalId = user.vaiTro === 'HOSPITAL_STAFF' ? user.hospitalId : null;
-  return queryEmergencyRequests(hospitalId);
+  return queryEmergencyRequests(getHospitalScopeId(user));
 }
 
 export async function listDispatchesForUser(options: {
   user: AuthUser;
   query: ListDispatchesQuery;
 }) {
-  const hospitalId = options.user.vaiTro === 'HOSPITAL_STAFF' ? options.user.hospitalId : null;
+  const hospitalId = getHospitalScopeId(options.user);
   const { rows, total } = await queryDispatches({ hospitalId, query: options.query });
   return {
     items: rows,
@@ -206,4 +411,34 @@ export async function listDispatchesForUser(options: {
       total,
     }),
   };
+}
+
+let cachedHospitals: { items: Awaited<ReturnType<typeof queryHospitals>>; expiresAt: number } | null = null;
+const HOSPITALS_CACHE_TTL_MS = 60_000;
+
+export async function listAllHospitals() {
+  const now = Date.now();
+  if (cachedHospitals && cachedHospitals.expiresAt > now) {
+    return cachedHospitals.items;
+  }
+  const items = await queryHospitals();
+  cachedHospitals = { items, expiresAt: now + HOSPITALS_CACHE_TTL_MS };
+  return items;
+}
+
+export async function getBloodBagLookup(code: string) {
+  const trimmed = code.trim();
+  const row = (await lookupBloodBagByCode(trimmed)) ?? (await lookupCheckInStickerByCode(trimmed));
+  if (!row) {
+    throw new AppError({
+      message: 'Không tìm thấy thông tin túi máu.',
+      statusCode: 404,
+      code: 'NOT_FOUND',
+    });
+  }
+  return row;
+}
+
+export async function listActiveBagsForUser(user: AuthUser) {
+  return queryActiveBags(getHospitalScopeId(user));
 }

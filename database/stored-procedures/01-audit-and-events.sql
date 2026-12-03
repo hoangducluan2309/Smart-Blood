@@ -107,11 +107,17 @@ BEGIN
         DECLARE @YearMonth CHAR(6) = FORMAT(@NgayToChuc, 'yyyyMM');
         DECLARE @SeqCount INT;
 
-        SELECT @SeqCount = COUNT(*) + 1
+        SELECT @SeqCount = ISNULL(MAX(TRY_CAST(RIGHT(maSuKien, 3) AS INT)), 0) + 1
         FROM dbo.DonationEvents WITH (UPDLOCK, HOLDLOCK)
         WHERE FORMAT(ngayToChuc, 'yyyyMM') = @YearMonth;
 
         DECLARE @MaSuKien VARCHAR(40) = CONCAT('SK-BH-', @YearMonth, '-', RIGHT(CONCAT('000', @SeqCount), 3));
+
+        WHILE EXISTS (SELECT 1 FROM dbo.DonationEvents WHERE maSuKien = @MaSuKien)
+        BEGIN
+            SET @SeqCount = @SeqCount + 1;
+            SET @MaSuKien = CONCAT('SK-BH-', @YearMonth, '-', RIGHT(CONCAT('000', @SeqCount), 3));
+        END;
         DECLARE @QrCodeUrl NVARCHAR(500) = CONCAT(N'/api/v1/events/', CONVERT(NVARCHAR(36), @EventId), N'/qr-download');
         DECLARE @TrangThai VARCHAR(20) = CASE WHEN @NgayToChuc = @TodayVN THEN 'ACTIVE' ELSE 'UPCOMING' END;
 
@@ -178,6 +184,121 @@ BEGIN
         SELECT id, maSuKien, trangThai, updatedAt
         FROM dbo.DonationEvents
         WHERE id = @EventId;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- sp_UpdateDonationEvent: Cap nhat thong tin su kien hien mau
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_UpdateDonationEvent
+    @EventId UNIQUEIDENTIFIER,
+    @TenSuKien NVARCHAR(200),
+    @DiaDiem NVARCHAR(200),
+    @DiaChiChiTiet NVARCHAR(300) = NULL,
+    @NgayToChuc DATE,
+    @GioBatDau TIME(0),
+    @GioKetThuc TIME(0),
+    @ChiTieuSoLuong INT,
+    @GhiChu NVARCHAR(500) = NULL,
+    @UpdatedBy UNIQUEIDENTIFIER,
+    @DiaChiIP VARCHAR(45) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF @GioKetThuc <= @GioBatDau
+        THROW 50011, N'Giờ kết thúc phải sau giờ bắt đầu.', 1;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @CurrentNgayToChuc DATE;
+        SELECT @CurrentNgayToChuc = ngayToChuc
+        FROM dbo.DonationEvents WITH (UPDLOCK, HOLDLOCK)
+        WHERE id = @EventId;
+
+        IF @CurrentNgayToChuc IS NULL
+            THROW 50012, N'Không tìm thấy sự kiện hiến máu.', 1;
+
+        DECLARE @TodayVN DATE = CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE);
+        IF @NgayToChuc <> @CurrentNgayToChuc AND @NgayToChuc < @TodayVN
+            THROW 50010, N'Ngày tổ chức sự kiện không được ở quá khứ.', 1;
+
+        UPDATE dbo.DonationEvents
+        SET tenSuKien = @TenSuKien,
+            diaDiem = @DiaDiem,
+            diaChiChiTiet = @DiaChiChiTiet,
+            ngayToChuc = @NgayToChuc,
+            gioBatDau = @GioBatDau,
+            gioKetThuc = @GioKetThuc,
+            chiTieuSoLuong = @ChiTieuSoLuong,
+            ghiChu = @GhiChu,
+            updatedAt = SYSUTCDATETIME()
+        WHERE id = @EventId;
+
+        DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'eventId=', @EventId, N'; tenSuKien=', @TenSuKien);
+        EXEC dbo.sp_WriteAuditLog @UpdatedBy, 'UPDATE_EVENT', @LogDetail, @DiaChiIP;
+
+        COMMIT TRANSACTION;
+
+        SELECT
+            id, maSuKien, tenSuKien, diaDiem, diaChiChiTiet,
+            ngayToChuc, CONVERT(VARCHAR(8), gioBatDau, 108) AS gioBatDau,
+            CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc,
+            chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu, trangThai, createdAt
+        FROM dbo.DonationEvents
+        WHERE id = @EventId;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- sp_DeleteDonationEvent: Xoa su kien chua co luot check-in / ho so hien mau
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_DeleteDonationEvent
+    @EventId UNIQUEIDENTIFIER,
+    @DeletedBy UNIQUEIDENTIFIER,
+    @DiaChiIP VARCHAR(45) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @MaSuKien VARCHAR(40);
+        DECLARE @TenSuKien NVARCHAR(200);
+
+        SELECT @MaSuKien = maSuKien, @TenSuKien = tenSuKien
+        FROM dbo.DonationEvents WITH (UPDLOCK, HOLDLOCK)
+        WHERE id = @EventId;
+
+        IF @MaSuKien IS NULL
+            THROW 50012, N'Không tìm thấy sự kiện hiến máu.', 1;
+
+        IF EXISTS (SELECT 1 FROM dbo.DonorCheckIns WHERE eventId = @EventId)
+            THROW 50013, N'Không thể xóa sự kiện đã có người check-in hoặc hồ sơ hiến máu. Hãy chuyển trạng thái sang CANCELLED.', 1;
+
+        DELETE FROM dbo.DonationEvents
+        WHERE id = @EventId;
+
+        DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'eventId=', @EventId, N'; maSuKien=', @MaSuKien);
+        EXEC dbo.sp_WriteAuditLog @DeletedBy, 'DELETE_EVENT', @LogDetail, @DiaChiIP;
+
+        COMMIT TRANSACTION;
+
+        SELECT @EventId AS id, @MaSuKien AS maSuKien, @TenSuKien AS tenSuKien;
     END TRY
     BEGIN CATCH
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
