@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: #1e293b;
+    background: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input,
+select,
+textarea {
+  border-color: #cbd5e1;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid #00558f;
+  outline-offset: 1px;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.6rem 0.75rem !important;
+}
+
+th {
+  color: #334155 !important;
+  font-weight: 600 !important;
+}
+
+button {
+  cursor: pointer;
+}
+
+@media print {
+  /* In tem nhãn túi máu hoặc phiếu số thứ tự khám */
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-blood-bag-sticker,
+  #printable-blood-bag-sticker *,
+  #printable-stt-ticket,
+  #printable-stt-ticket * {
+    visibility: visible !important;
+  }
+  #printable-blood-bag-sticker,
+  #printable-stt-ticket {
+    position: fixed !important;
+    left: 50% !important;
+    top: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    width: 380px !important;
+    border: 2px dashed #334155 !important;
+    padding: 16px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border-radius: 8px !important;
+  }
+}
