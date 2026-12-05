@@ -13,9 +13,9 @@ SET QUOTED_IDENTIFIER ON;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_CreateEmergencyRequest: Benh vien hoac Admin phat lenh cap cuu hoa toc
+-- usp_CreateEmergencyRequest: Benh vien hoac Admin phat lenh cap cuu hoa toc
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_CreateEmergencyRequest
+CREATE OR ALTER PROCEDURE dbo.usp_CreateEmergencyRequest
     @RequesterUserId UNIQUEIDENTIFIER,
     @MaBenhAn NVARCHAR(50),
     @NhomMauCan VARCHAR(2),
@@ -89,7 +89,7 @@ BEGIN
             N'; units=', @SoLuongTui,
             N'; level=', @MucDoKhan
         );
-        EXEC dbo.sp_WriteAuditLog @RequesterUserId, 'EMERGENCY_ALERT_CREATED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @RequesterUserId, 'EMERGENCY_ALERT_CREATED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -108,9 +108,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_AcknowledgeEmergencyRequest: Hoi CTD xac nhan da nhan lenh cap cuu
+-- usp_AcknowledgeEmergencyRequest: Hoi CTD xac nhan da nhan lenh cap cuu
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_AcknowledgeEmergencyRequest
+CREATE OR ALTER PROCEDURE dbo.usp_AcknowledgeEmergencyRequest
     @EmergencyRequestId UNIQUEIDENTIFIER,
     @StaffUserId UNIQUEIDENTIFIER,
     @DiaChiIP VARCHAR(45) = NULL
@@ -141,7 +141,7 @@ BEGIN
         END;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'emergencyId=', @EmergencyRequestId);
-        EXEC dbo.sp_WriteAuditLog @StaffUserId, 'EMERGENCY_ACKNOWLEDGED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @StaffUserId, 'EMERGENCY_ACKNOWLEDGED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -157,9 +157,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_DispatchBloodBagsFEFO: Xuat kho FEFO voi UPDLOCK, ROWLOCK, READPAST
+-- usp_DispatchBloodBagsFEFO: Xuat kho FEFO voi UPDLOCK, ROWLOCK, READPAST
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_DispatchBloodBagsFEFO
+CREATE OR ALTER PROCEDURE dbo.usp_DispatchBloodBagsFEFO
     @HospitalId UNIQUEIDENTIFIER,
     @BloodType VARCHAR(2),
     @RhFactor CHAR(1),
@@ -240,7 +240,7 @@ BEGIN
             N'; blood=', @BloodType, @RhFactor,
             N'; units=', @UnitsNeeded
         );
-        EXEC dbo.sp_WriteAuditLog @DispatchedBy, 'DISPATCH_BLOOD_FEFO', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @DispatchedBy, 'DISPATCH_BLOOD_FEFO', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -255,9 +255,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_DispatchSingleBloodBagFEFO: Dieu phoi mot tui giua kho trung tam, benh vien hoac noi nhan tuy chon
+-- usp_DispatchSingleBloodBagFEFO: Dieu phoi mot tui giua kho trung tam, benh vien hoac noi nhan tuy chon
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_DispatchSingleBloodBagFEFO
+CREATE OR ALTER PROCEDURE dbo.usp_DispatchSingleBloodBagFEFO
     @BagId UNIQUEIDENTIFIER,
     @DestinationHospitalId UNIQUEIDENTIFIER = NULL,
     @DestinationName NVARCHAR(250) = NULL,
@@ -401,7 +401,7 @@ BEGIN
                 THEN 'INTER_HOSPITAL_DISPATCH'
                 ELSE 'DISPATCH_BLOOD_FEFO'
             END;
-        EXEC dbo.sp_WriteAuditLog
+        EXEC dbo.usp_WriteAuditLog
             @DispatchedBy,
             @AuditAction,
             @LogDetail,
@@ -429,10 +429,10 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_HospitalReceiveBloodBag: Benh vien quet QR nhan tui mau & dong vong lap
+-- usp_HospitalReceiveBloodBag: Benh vien quet QR nhan tui mau & dong vong lap
 -- hospitalId lay tu Users.hospitalId, khong nhan tu client
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_HospitalReceiveBloodBag
+CREATE OR ALTER PROCEDURE dbo.usp_HospitalReceiveBloodBag
     @BagCode VARCHAR(60),
     @ReceiverUserId UNIQUEIDENTIFIER,
     @NhietDo DECIMAL(4, 1),
@@ -545,7 +545,7 @@ BEGIN
             N'; hospitalId=', @UserHospitalId,
             N'; tempC=', @NhietDo
         );
-        EXEC dbo.sp_WriteAuditLog @ReceiverUserId, 'HOSPITAL_RECEIVE_BAG', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @ReceiverUserId, 'HOSPITAL_RECEIVE_BAG', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -576,10 +576,10 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_RegisterDonorAccount: Dang ky tai khoan nguoi hien (ACTIVE, khong can OTP)
+-- usp_RegisterDonorAccount: Dang ky tai khoan nguoi hien (ACTIVE, khong can OTP)
 -- Neu CCCD da co tai khoan hoac da tung hien mau thi bao loi ro rang
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_RegisterDonorAccount
+CREATE OR ALTER PROCEDURE dbo.usp_RegisterDonorAccount
     @CCCD CHAR(12),
     @NgaySinh DATE,
     @Email NVARCHAR(255),
@@ -668,7 +668,7 @@ BEGIN
         WHERE id = @DonorId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'userId=', @UserId, N'; role=REGISTERED_DONOR; status=ACTIVE');
-        EXEC dbo.sp_WriteAuditLog @UserId, 'DONOR_REGISTER_ACTIVE', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @UserId, 'DONOR_REGISTER_ACTIVE', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -682,9 +682,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_ActivateDonorAccount: Xac minh OTP email -> ACTIVE va lien ket lich su cu
+-- usp_ActivateDonorAccount: Xac minh OTP email -> ACTIVE va lien ket lich su cu
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_ActivateDonorAccount
+CREATE OR ALTER PROCEDURE dbo.usp_ActivateDonorAccount
     @UserId UNIQUEIDENTIFIER,
     @CCCD CHAR(12),
     @NgaySinh DATE,
@@ -717,7 +717,7 @@ BEGIN
         WHERE id = @DonorId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'userId=', @UserId, N'; donorId=', @DonorId);
-        EXEC dbo.sp_WriteAuditLog @UserId, 'DONOR_ACCOUNT_ACTIVATED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @UserId, 'DONOR_ACCOUNT_ACTIVATED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -731,9 +731,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_GetDonorProfile: Truy van ho so ca nhan nguoi dung / benh vien theo userId
+-- usp_GetDonorProfile: Truy van ho so ca nhan nguoi dung / benh vien theo userId
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_GetDonorProfile
+CREATE OR ALTER PROCEDURE dbo.usp_GetDonorProfile
     @UserId UNIQUEIDENTIFIER
 AS
 BEGIN
@@ -770,9 +770,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_UpdateDonorProfile: Nguoi hien cap nhat ho ten, lien lac va avatar
+-- usp_UpdateDonorProfile: Nguoi hien cap nhat ho ten, lien lac va avatar
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_UpdateDonorProfile
+CREATE OR ALTER PROCEDURE dbo.usp_UpdateDonorProfile
     @UserId UNIQUEIDENTIFIER,
     @HoTen NVARCHAR(150) = NULL,
     @SoDienThoai VARCHAR(15) = NULL,
@@ -822,7 +822,7 @@ BEGIN
             N'; donorId=', @DonorId,
             CASE WHEN @CleanHoTen IS NOT NULL THEN CONCAT(N'; hoTen=', @CleanHoTen) ELSE N'' END
         );
-        EXEC dbo.sp_WriteAuditLog @UserId, 'DONOR_PROFILE_UPDATED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @UserId, 'DONOR_PROFILE_UPDATED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -836,9 +836,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_UpdateUserPassword: Cap nhat mat khau moi sau khi xac thuc OTP quen mat khau
+-- usp_UpdateUserPassword: Cap nhat mat khau moi sau khi xac thuc OTP quen mat khau
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_UpdateUserPassword
+CREATE OR ALTER PROCEDURE dbo.usp_UpdateUserPassword
     @UserId UNIQUEIDENTIFIER,
     @MatKhauHash VARCHAR(255),
     @DiaChiIP VARCHAR(45) = NULL
@@ -859,7 +859,7 @@ BEGIN
             THROW 50064, N'Không tìm thấy tài khoản người dùng.', 1;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'userId=', @UserId);
-        EXEC dbo.sp_WriteAuditLog @UserId, 'PASSWORD_RESET_COMPLETED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @UserId, 'PASSWORD_RESET_COMPLETED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
     END TRY
@@ -871,9 +871,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_AdminUpdateUserStatus: Admin khoa / mo khoa tai khoan thu cong
+-- usp_AdminUpdateUserStatus: Admin khoa / mo khoa tai khoan thu cong
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_AdminUpdateUserStatus
+CREATE OR ALTER PROCEDURE dbo.usp_AdminUpdateUserStatus
     @AdminId UNIQUEIDENTIFIER,
     @TargetUserId UNIQUEIDENTIFIER,
     @TrangThai VARCHAR(20),
@@ -907,7 +907,7 @@ BEGIN
             N'targetUserId=', @TargetUserId,
             N'; newStatus=', @TrangThai
         );
-        EXEC dbo.sp_WriteAuditLog @AdminId, 'ADMIN_UPDATE_USER_STATUS', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @AdminId, 'ADMIN_UPDATE_USER_STATUS', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -923,9 +923,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_AdminCreateUser: Admin tao tai khoan nguoi dung truc tiep
+-- usp_AdminCreateUser: Admin tao tai khoan nguoi dung truc tiep
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_AdminCreateUser
+CREATE OR ALTER PROCEDURE dbo.usp_AdminCreateUser
     @AdminId UNIQUEIDENTIFIER,
     @Email NVARCHAR(255),
     @MatKhauHash VARCHAR(255),
@@ -975,7 +975,7 @@ BEGIN
             N'; vaiTro=', @VaiTro,
             N'; hospitalId=', ISNULL(CONVERT(VARCHAR(36), @HospitalId), 'NULL')
         );
-        EXEC dbo.sp_WriteAuditLog @AdminId, 'ADMIN_CREATE_USER', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @AdminId, 'ADMIN_CREATE_USER', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -991,9 +991,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_AdminUpdateUserRole: Admin cap nhat vai tro, benh vien va quyen phe duyet
+-- usp_AdminUpdateUserRole: Admin cap nhat vai tro, benh vien va quyen phe duyet
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_AdminUpdateUserRole
+CREATE OR ALTER PROCEDURE dbo.usp_AdminUpdateUserRole
     @AdminId UNIQUEIDENTIFIER,
     @TargetUserId UNIQUEIDENTIFIER,
     @VaiTro VARCHAR(30),
@@ -1041,7 +1041,7 @@ BEGIN
             N'; hospitalId=', ISNULL(CONVERT(VARCHAR(36), @HospitalId), 'NULL'),
             N'; isApprover=', @LaNguoiPheDuyet
         );
-        EXEC dbo.sp_WriteAuditLog @AdminId, 'ADMIN_UPDATE_USER_ROLE', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @AdminId, 'ADMIN_UPDATE_USER_ROLE', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -1057,9 +1057,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_DispatchMultipleBloodBagsFEFO: Xuat kho FEFO nhieu nhom mau trong 1 chuyen
+-- usp_DispatchMultipleBloodBagsFEFO: Xuat kho FEFO nhieu nhom mau trong 1 chuyen
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_DispatchMultipleBloodBagsFEFO
+CREATE OR ALTER PROCEDURE dbo.usp_DispatchMultipleBloodBagsFEFO
     @HospitalId UNIQUEIDENTIFIER,
     @ItemsJson NVARCHAR(MAX),
     @BienSoXe NVARCHAR(20),
@@ -1179,7 +1179,7 @@ BEGIN
             N'; hospitalId=', @HospitalId,
             N'; items=', @SummaryText
         );
-        EXEC dbo.sp_WriteAuditLog @DispatchedBy, 'DISPATCH_BLOOD_FEFO', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @DispatchedBy, 'DISPATCH_BLOOD_FEFO', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -1195,9 +1195,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_UpdateBloodDispatch: Sua thong tin chuyen hoac doi danh sach tui (chi khi IN_TRANSIT)
+-- usp_UpdateBloodDispatch: Sua thong tin chuyen hoac doi danh sach tui (chi khi IN_TRANSIT)
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_UpdateBloodDispatch
+CREATE OR ALTER PROCEDURE dbo.usp_UpdateBloodDispatch
     @DispatchId UNIQUEIDENTIFIER,
     @HospitalId UNIQUEIDENTIFIER,
     @BienSoXe NVARCHAR(20),
@@ -1363,7 +1363,7 @@ BEGIN
             N'; hospitalId=', @HospitalId,
             N'; bienSoXe=', @BienSoXe
         );
-        EXEC dbo.sp_WriteAuditLog @UpdatedBy, 'UPDATE_DISPATCH', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @UpdatedBy, 'UPDATE_DISPATCH', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -1378,9 +1378,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_DeleteBloodDispatch: Xoa/Thu hoi chuyen dang IN_TRANSIT va tra tui ve kho IN_STOCK
+-- usp_DeleteBloodDispatch: Xoa/Thu hoi chuyen dang IN_TRANSIT va tra tui ve kho IN_STOCK
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_DeleteBloodDispatch
+CREATE OR ALTER PROCEDURE dbo.usp_DeleteBloodDispatch
     @DispatchId UNIQUEIDENTIFIER,
     @DeletedBy UNIQUEIDENTIFIER,
     @DiaChiIP VARCHAR(45) = NULL
@@ -1452,7 +1452,7 @@ BEGIN
             N'dispatchId=', @DispatchId,
             N'; releasedBags=', (SELECT COUNT(*) FROM @ReleasedBags)
         );
-        EXEC dbo.sp_WriteAuditLog @DeletedBy, 'DELETE_DISPATCH', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @DeletedBy, 'DELETE_DISPATCH', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 

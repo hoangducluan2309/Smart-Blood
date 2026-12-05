@@ -268,7 +268,7 @@ export async function callRecordClinicalExam(options: ClinicalExamCallOptions) {
     eventId: string;
     stt: number;
     buocHienTai: CheckInStep;
-  }>('dbo.sp_RecordClinicalExam');
+  }>('dbo.usp_RecordClinicalExam');
   return res.recordset[0]!;
 }
 
@@ -288,7 +288,7 @@ export async function callRecordScreeningTest(
   req.input('KetLuan', sql.VarChar(20), options.ketLuan);
   req.input('LyDoTamHoan', sql.NVarChar(500), options.lyDoTamHoan);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
-  const res = await req.execute<ScreeningTestResult>('dbo.sp_RecordScreeningTest');
+  const res = await req.execute<ScreeningTestResult>('dbo.usp_RecordScreeningTest');
   return res.recordset[0]!;
 }
 
@@ -377,7 +377,7 @@ export async function updateExistingScreeningTest(
 
       DECLARE @LogDetail NVARCHAR(500) =
         CONCAT(N'checkInId=', @CheckInId, N'; ketLuan=', @KetLuan);
-      EXEC dbo.sp_WriteAuditLog
+      EXEC dbo.usp_WriteAuditLog
         @KyThuatVienId, 'RAPID_SCREENING_TEST', @LogDetail, @DiaChiIP;
 
       COMMIT TRANSACTION;
@@ -423,7 +423,7 @@ export async function callProcessBloodBagStockIn(options: {
     eventId: string;
     checkInId: string;
     stt: number;
-  }>('dbo.sp_ProcessBloodBagStockIn');
+  }>('dbo.usp_ProcessBloodBagStockIn');
   return res.recordset[0]!;
 }
 
@@ -465,7 +465,7 @@ export async function updateMedicalRecordInDb(options: {
     stt: number;
     buocHienTai: CheckInStep;
     luongMauDangKy: number;
-  }>('dbo.sp_EditMedicalRecord');
+  }>('dbo.usp_EditMedicalRecord');
 
   const record = res.recordset[0]!;
   return {
@@ -494,7 +494,7 @@ export async function quickUpdateVolumeInDb(options: {
     stt: number;
     buocHienTai: CheckInStep;
     luongMauDangKy: number;
-  }>('dbo.sp_QuickUpdateVolume');
+  }>('dbo.usp_QuickUpdateVolume');
 
   return res.recordset[0]!;
 }

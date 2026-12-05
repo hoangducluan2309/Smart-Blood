@@ -13,9 +13,9 @@ SET QUOTED_IDENTIFIER ON;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_WriteAuditLog: Ghi nhat ky kiem toan bat bien voi chuoi SHA-256
+-- usp_WriteAuditLog: Ghi nhat ky kiem toan bat bien voi chuoi SHA-256
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_WriteAuditLog
+CREATE OR ALTER PROCEDURE dbo.usp_WriteAuditLog
     @UserId UNIQUEIDENTIFIER = NULL,
     @HanhDong VARCHAR(60),
     @ChiTiet NVARCHAR(2000),
@@ -78,9 +78,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_CreateDonationEvent: Tao su kien hien mau moi & ma su kien duy nhat
+-- usp_CreateDonationEvent: Tao su kien hien mau moi & ma su kien duy nhat
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_CreateDonationEvent
+CREATE OR ALTER PROCEDURE dbo.usp_CreateDonationEvent
     @TenSuKien NVARCHAR(200),
     @DiaDiem NVARCHAR(200),
     @DiaChiChiTiet NVARCHAR(300) = NULL,
@@ -136,7 +136,7 @@ BEGIN
         );
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'eventId=', @EventId, N'; maSuKien=', @MaSuKien);
-        EXEC dbo.sp_WriteAuditLog @CreatedBy, 'CREATE_EVENT', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @CreatedBy, 'CREATE_EVENT', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -156,9 +156,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_UpdateDonationEventStatus: Cap nhat trang thai su kien
+-- usp_UpdateDonationEventStatus: Cap nhat trang thai su kien
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_UpdateDonationEventStatus
+CREATE OR ALTER PROCEDURE dbo.usp_UpdateDonationEventStatus
     @EventId UNIQUEIDENTIFIER,
     @TrangThai VARCHAR(20),
     @UpdatedBy UNIQUEIDENTIFIER,
@@ -180,7 +180,7 @@ BEGIN
         WHERE id = @EventId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'eventId=', @EventId, N'; trangThai=', @TrangThai);
-        EXEC dbo.sp_WriteAuditLog @UpdatedBy, 'UPDATE_EVENT_STATUS', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @UpdatedBy, 'UPDATE_EVENT_STATUS', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -196,9 +196,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_UpdateDonationEvent: Cap nhat thong tin su kien hien mau
+-- usp_UpdateDonationEvent: Cap nhat thong tin su kien hien mau
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_UpdateDonationEvent
+CREATE OR ALTER PROCEDURE dbo.usp_UpdateDonationEvent
     @EventId UNIQUEIDENTIFIER,
     @TenSuKien NVARCHAR(200),
     @DiaDiem NVARCHAR(200),
@@ -246,7 +246,7 @@ BEGIN
         WHERE id = @EventId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'eventId=', @EventId, N'; tenSuKien=', @TenSuKien);
-        EXEC dbo.sp_WriteAuditLog @UpdatedBy, 'UPDATE_EVENT', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @UpdatedBy, 'UPDATE_EVENT', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -266,9 +266,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_DeleteDonationEvent: Xoa su kien chua co luot check-in / ho so hien mau
+-- usp_DeleteDonationEvent: Xoa su kien chua co luot check-in / ho so hien mau
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_DeleteDonationEvent
+CREATE OR ALTER PROCEDURE dbo.usp_DeleteDonationEvent
     @EventId UNIQUEIDENTIFIER,
     @DeletedBy UNIQUEIDENTIFIER,
     @DiaChiIP VARCHAR(45) = NULL
@@ -297,7 +297,7 @@ BEGIN
         WHERE id = @EventId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'eventId=', @EventId, N'; maSuKien=', @MaSuKien);
-        EXEC dbo.sp_WriteAuditLog @DeletedBy, 'DELETE_EVENT', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @DeletedBy, 'DELETE_EVENT', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 

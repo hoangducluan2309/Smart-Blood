@@ -156,7 +156,7 @@ export async function callRecordBloodBagLabResult(options: {
     trangThai: BloodBagStatus;
     ketQuaSangLoc: string;
     ngayHetHan: Date;
-  }>('dbo.sp_RecordBloodBagLabResult');
+  }>('dbo.usp_RecordBloodBagLabResult');
   return result.recordset[0]!;
 }
 
@@ -209,7 +209,7 @@ export async function callUpsertRareBloodVault(options: {
   req.input('AuthTagAddress', sql.VarBinary(32), options.authTagAddress);
   req.input('ActorId', sql.UniqueIdentifier, options.actorId);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
-  await req.execute('dbo.sp_UpsertRareBloodVault');
+  await req.execute('dbo.usp_UpsertRareBloodVault');
 }
 
 export async function queryRareVaultDonors(): Promise<RareDonorEncryptedRow[]> {
@@ -243,7 +243,7 @@ export async function callRequestVaultUnlock(options: {
     maBenhAn: string;
     trangThai: string;
     createdAt: Date;
-  }>('dbo.sp_RequestRareBloodVaultUnlock');
+  }>('dbo.usp_RequestRareBloodVaultUnlock');
   return res.recordset[0]!;
 }
 
@@ -278,7 +278,7 @@ export async function callEmergencyVaultUnlock(options: {
     nguoiMoHoTen: string | null;
     nguoiMoId: string | null;
     lyDoMo: string | null;
-  }>('dbo.sp_EmergencyUnlockRareBloodVault');
+  }>('dbo.usp_EmergencyUnlockRareBloodVault');
   return res.recordset[0]!;
 }
 
@@ -302,7 +302,7 @@ export async function callUnlockRareBloodVaultWithOtp(options: {
     trangThai: string;
     approvedAt: Date;
     expiresAt: Date;
-  }>('dbo.sp_UnlockRareBloodVaultWithOtp');
+  }>('dbo.usp_UnlockRareBloodVaultWithOtp');
   return res.recordset[0]!;
 }
 
@@ -317,7 +317,7 @@ export async function callGetRareBloodVaultForReveal(options: {
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
 
   const res = await req.execute<RareDonorEncryptedRow & { expiresAt: Date }>(
-    'dbo.sp_GetRareBloodVaultForReveal',
+    'dbo.usp_GetRareBloodVaultForReveal',
   );
   return res.recordset[0]!;
 }
