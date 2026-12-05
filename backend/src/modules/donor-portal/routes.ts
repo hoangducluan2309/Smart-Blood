@@ -252,7 +252,7 @@ donorPortalRouter.post(
   }),
 );
 
-adminUsersRouter.use(verifyJwt, requireRole('ADMIN', 'RED_CROSS_STAFF', 'HOSPITAL_STAFF'));
+adminUsersRouter.use(verifyJwt, requireRole('ADMIN'));
 
 adminUsersRouter.get(
   '/stats',

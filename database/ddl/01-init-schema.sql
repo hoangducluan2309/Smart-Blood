@@ -257,6 +257,14 @@ BEGIN
             DEFAULT 'CHO_KHAM',
         lyDoTamHoan NVARCHAR(500) NULL,
         trackingToken VARCHAR(128) NOT NULL,
+        trangThaiDuyet VARCHAR(20) NOT NULL
+            CONSTRAINT chk_DonorCheckIns_trangThaiDuyet CHECK (
+                trangThaiDuyet IN ('CHO_DUYET', 'DA_DUYET', 'TU_CHOI')
+            )
+            DEFAULT 'DA_DUYET',
+        nguoiDuyet NVARCHAR(100) NULL,
+        thoiGianDuyet DATETIME2(3) NULL,
+        ghiChuDuyet NVARCHAR(255) NULL,
         updatedAt DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
         CONSTRAINT uniq_DonorCheckIns_clientRequestId UNIQUE (clientRequestId),
         CONSTRAINT uniq_DonorCheckIns_event_donor UNIQUE (eventId, donorId),
@@ -266,6 +274,25 @@ BEGIN
     CREATE INDEX idx_DonorCheckIns_eventId_buoc_stt
         ON dbo.DonorCheckIns(eventId, buocHienTai, stt);
 END;
+GO
+
+-- Bring existing databases up to date without recreating tables or losing data.
+IF COL_LENGTH(N'dbo.DonorCheckIns', N'trangThaiDuyet') IS NULL
+    ALTER TABLE dbo.DonorCheckIns
+        ADD trangThaiDuyet VARCHAR(20) NOT NULL
+            CONSTRAINT df_DonorCheckIns_trangThaiDuyet DEFAULT 'DA_DUYET';
+IF COL_LENGTH(N'dbo.DonorCheckIns', N'nguoiDuyet') IS NULL
+    ALTER TABLE dbo.DonorCheckIns ADD nguoiDuyet NVARCHAR(100) NULL;
+IF COL_LENGTH(N'dbo.DonorCheckIns', N'thoiGianDuyet') IS NULL
+    ALTER TABLE dbo.DonorCheckIns ADD thoiGianDuyet DATETIME2(3) NULL;
+IF COL_LENGTH(N'dbo.DonorCheckIns', N'ghiChuDuyet') IS NULL
+    ALTER TABLE dbo.DonorCheckIns ADD ghiChuDuyet NVARCHAR(255) NULL;
+GO
+
+IF OBJECT_ID(N'dbo.chk_DonorCheckIns_trangThaiDuyet', N'C') IS NULL
+    ALTER TABLE dbo.DonorCheckIns
+        ADD CONSTRAINT chk_DonorCheckIns_trangThaiDuyet
+        CHECK (trangThaiDuyet IN ('CHO_DUYET', 'DA_DUYET', 'TU_CHOI'));
 GO
 
 -- 8. ClinicalExams

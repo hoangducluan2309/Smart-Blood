@@ -223,6 +223,7 @@ hospitalRouter.post(
 hospitalRouter.get(
   '/blood-bag/lookup/:code',
   verifyJwt,
+  requireRole('ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'),
   asyncHandler(async (req, res) => {
     const data = await getBloodBagLookup(String(req.params.code));
     sendSuccess({ res, data });
