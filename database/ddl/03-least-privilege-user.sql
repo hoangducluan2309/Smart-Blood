@@ -15,6 +15,9 @@ GO
 
 USE HienMauDB;
 GO
+IF DB_NAME() <> N'HienMauDB'
+    THROW 51000, N'Wrong database context. Run the complete script against HienMauDB.', 1;
+GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'hienmau_app')
 BEGIN

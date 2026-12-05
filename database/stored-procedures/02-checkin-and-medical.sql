@@ -4,6 +4,9 @@
 
 USE HienMauDB;
 GO
+IF DB_NAME() <> N'HienMauDB'
+    THROW 51000, N'Wrong database context. Run the complete script against HienMauDB.', 1;
+GO
 SET ANSI_NULLS ON;
 GO
 SET QUOTED_IDENTIFIER ON;
@@ -755,7 +758,4 @@ BEGIN
         THROW;
     END CATCH
 END;
-GO
-GRANT EXECUTE ON dbo.sp_QuickUpdateVolume TO hienmau_app;
-GRANT EXECUTE ON dbo.sp_EditMedicalRecord TO hienmau_app;
 GO
