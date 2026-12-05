@@ -167,7 +167,7 @@ eventQrRouter.get(
       format: query.format,
       baseUrl: query.baseUrl,
     });
-    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600');
+    res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', asset.contentType);
     res.setHeader('Content-Disposition', `inline; filename="${asset.filename}"`);
     res.status(200).send(asset.body);
