@@ -693,7 +693,7 @@ async function cleanAndSeedMaster() {
       .input('HanhDong', sql.VarChar(60), log.act)
       .input('ChiTiet', sql.NVarChar(2000), log.det)
       .input('DiaChiIP', sql.VarChar(45), log.ip)
-      .execute('dbo.sp_WriteAuditLog');
+      .execute('dbo.usp_WriteAuditLog');
   }
   console.log(`9. Đã ghi ${auditEvents.length} bản ghi AuditLogs với chuỗi SHA-256 bất biến hợp lệ 100%.`);
 

@@ -13,9 +13,9 @@ SET QUOTED_IDENTIFIER ON;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_RecordBloodBagLabResult: Duyet tui mau cach ly sau xet nghiem sang loc
+-- usp_RecordBloodBagLabResult: Duyet tui mau cach ly sau xet nghiem sang loc
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_RecordBloodBagLabResult
+CREATE OR ALTER PROCEDURE dbo.usp_RecordBloodBagLabResult
     @BloodBagId UNIQUEIDENTIFIER,
     @KetQuaSangLoc VARCHAR(20),
     @NhomMauChinhThuc VARCHAR(2),
@@ -66,7 +66,7 @@ BEGIN
         END;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'bloodBagId=', @BloodBagId, N'; ketQua=', @KetQuaSangLoc, N'; nextStatus=', @NextStatus);
-        EXEC dbo.sp_WriteAuditLog @ReviewedBy, 'BLOOD_BAG_LAB_RESULT', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @ReviewedBy, 'BLOOD_BAG_LAB_RESULT', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -84,10 +84,10 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_UpsertRareBloodVault: Chuyen thong tin lien he nhom mau hiem vao ket ma hoa
+-- usp_UpsertRareBloodVault: Chuyen thong tin lien he nhom mau hiem vao ket ma hoa
 -- va xoa NULL tren bang Donors (Zero-Trust)
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_UpsertRareBloodVault
+CREATE OR ALTER PROCEDURE dbo.usp_UpsertRareBloodVault
     @DonorId UNIQUEIDENTIFIER,
     @NhomMauHiem VARCHAR(20),
     @KeyVersion INT,
@@ -146,7 +146,7 @@ BEGIN
         WHERE id = @DonorId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'donorId=', @DonorId, N'; nhomMauHiem=', @NhomMauHiem, N'; keyVersion=', @KeyVersion);
-        EXEC dbo.sp_WriteAuditLog @ActorId, 'VAULT_SEAL_DONOR', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @ActorId, 'VAULT_SEAL_DONOR', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
     END TRY
@@ -158,9 +158,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_RequestRareBloodVaultUnlock: Buoc 1 mo ket 2 lop (Admin yeu cau)
+-- usp_RequestRareBloodVaultUnlock: Buoc 1 mo ket 2 lop (Admin yeu cau)
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_RequestRareBloodVaultUnlock
+CREATE OR ALTER PROCEDURE dbo.usp_RequestRareBloodVaultUnlock
     @RequesterId UNIQUEIDENTIFIER,
     @DonorId UNIQUEIDENTIFIER,
     @MaBenhAn NVARCHAR(50),
@@ -182,7 +182,7 @@ BEGIN
         VALUES (@RequestId, @RequesterId, @DonorId, @MaBenhAn, 'PENDING');
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'requestId=', @RequestId, N'; donorId=', @DonorId, N'; maBenhAn=', @MaBenhAn);
-        EXEC dbo.sp_WriteAuditLog @RequesterId, 'VAULT_UNLOCK_REQUESTED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @RequesterId, 'VAULT_UNLOCK_REQUESTED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -198,9 +198,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_UnlockRareBloodVaultWithOtp: requester verifies emailed OTP to unlock
+-- usp_UnlockRareBloodVaultWithOtp: requester verifies emailed OTP to unlock
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_UnlockRareBloodVaultWithOtp
+CREATE OR ALTER PROCEDURE dbo.usp_UnlockRareBloodVaultWithOtp
     @RequestId UNIQUEIDENTIFIER,
     @RequesterId UNIQUEIDENTIFIER,
     @GrantMinutes INT = 15,
@@ -248,7 +248,7 @@ BEGIN
             N'; maBenhAn=', @MaBenhAn,
             N'; expiresAt=', CONVERT(NVARCHAR(30), @ExpiresAt, 127)
         );
-        EXEC dbo.sp_WriteAuditLog @RequesterId, 'VAULT_UNLOCK_OTP_VERIFIED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @RequesterId, 'VAULT_UNLOCK_OTP_VERIFIED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -265,9 +265,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_ApproveVaultUnlock: Buoc 2 mo ket (Nguoi phe duyet khac voi nguoi yeu cau)
+-- usp_ApproveVaultUnlock: Buoc 2 mo ket (Nguoi phe duyet khac voi nguoi yeu cau)
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_ApproveVaultUnlock
+CREATE OR ALTER PROCEDURE dbo.usp_ApproveVaultUnlock
     @RequestId UNIQUEIDENTIFIER,
     @ApproverId UNIQUEIDENTIFIER,
     @GrantMinutes INT = 15,
@@ -313,7 +313,7 @@ BEGIN
             N'; maBenhAn=', @MaBenhAn,
             N'; expiresAt=', CONVERT(NVARCHAR(30), @ExpiresAt, 127)
         );
-        EXEC dbo.sp_WriteAuditLog @ApproverId, 'VAULT_UNLOCK_APPROVED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @ApproverId, 'VAULT_UNLOCK_APPROVED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -329,9 +329,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_EmergencyUnlockRareBloodVault: Mo khan cap voi xac nhan trach nhiem
+-- usp_EmergencyUnlockRareBloodVault: Mo khan cap voi xac nhan trach nhiem
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_EmergencyUnlockRareBloodVault
+CREATE OR ALTER PROCEDURE dbo.usp_EmergencyUnlockRareBloodVault
     @RequesterId UNIQUEIDENTIFIER,
     @DonorId UNIQUEIDENTIFIER,
     @MaBenhAn NVARCHAR(50),
@@ -380,7 +380,7 @@ BEGIN
             CASE WHEN @CleanLyDo IS NOT NULL THEN CONCAT(N'; reason=', REPLACE(@CleanLyDo, N';', N',')) ELSE N'' END,
             N'; expiresAt=', CONVERT(NVARCHAR(30), @ExpiresAt, 127)
         );
-        EXEC dbo.sp_WriteAuditLog @RequesterId, 'VAULT_EMERGENCY_UNLOCKED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @RequesterId, 'VAULT_EMERGENCY_UNLOCKED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -397,9 +397,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_GetRareBloodVaultForReveal: Buoc 3 lay du lieu ma hoa trong han 15 phut
+-- usp_GetRareBloodVaultForReveal: Buoc 3 lay du lieu ma hoa trong han 15 phut
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_GetRareBloodVaultForReveal
+CREATE OR ALTER PROCEDURE dbo.usp_GetRareBloodVaultForReveal
     @RequestId UNIQUEIDENTIFIER,
     @ViewerId UNIQUEIDENTIFIER,
     @DiaChiIP VARCHAR(45) = NULL
@@ -442,7 +442,7 @@ BEGIN
         END;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'requestId=', @RequestId, N'; donorId=', @DonorId, N'; maBenhAn=', @MaBenhAn);
-        EXEC dbo.sp_WriteAuditLog @ViewerId, 'VAULT_REVEAL_VIEWED', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @ViewerId, 'VAULT_REVEAL_VIEWED', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 

@@ -13,10 +13,10 @@ SET QUOTED_IDENTIFIER ON;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_LookupDonorByCCCD: Tra cuu CCCD + ngay sinh, kiem tra chu ky 84 ngay
+-- usp_LookupDonorByCCCD: Tra cuu CCCD + ngay sinh, kiem tra chu ky 84 ngay
 -- Khong tiet lo ho so ton tai neu ngay sinh khong khop
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_LookupDonorByCCCD
+CREATE OR ALTER PROCEDURE dbo.usp_LookupDonorByCCCD
     @CCCD CHAR(12),
     @NgaySinh DATE = NULL,
     @MinIntervalDays INT = 84
@@ -147,9 +147,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_SubmitDonorCheckIn: Dang ky check-in cong khai (Idempotent, chong ghi de)
+-- usp_SubmitDonorCheckIn: Dang ky check-in cong khai (Idempotent, chong ghi de)
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_SubmitDonorCheckIn
+CREATE OR ALTER PROCEDURE dbo.usp_SubmitDonorCheckIn
     @ClientRequestId UNIQUEIDENTIFIER,
     @EventId UNIQUEIDENTIFIER,
     @CCCD CHAR(12),
@@ -336,9 +336,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_RecordClinicalExam: Buoc 1 - Kham sang loc lam sang & sinh hieu
+-- usp_RecordClinicalExam: Buoc 1 - Kham sang loc lam sang & sinh hieu
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_RecordClinicalExam
+CREATE OR ALTER PROCEDURE dbo.usp_RecordClinicalExam
     @CheckInId UNIQUEIDENTIFIER,
     @BacSiId UNIQUEIDENTIFIER,
     @HuyetApTamThu INT,
@@ -397,7 +397,7 @@ BEGIN
             N'; ketLuan=', @KetLuan,
             CASE WHEN @TenBacSiKham IS NOT NULL THEN CONCAT(N'; bacSi=', @TenBacSiKham) ELSE N'' END
         );
-        EXEC dbo.sp_WriteAuditLog @BacSiId, 'CLINICAL_EXAM', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @BacSiId, 'CLINICAL_EXAM', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -413,9 +413,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_RecordScreeningTest: Buoc 2 - Xet nghiem nhanh mao mach & ghi nhom mau so bo
+-- usp_RecordScreeningTest: Buoc 2 - Xet nghiem nhanh mao mach & ghi nhom mau so bo
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_RecordScreeningTest
+CREATE OR ALTER PROCEDURE dbo.usp_RecordScreeningTest
     @CheckInId UNIQUEIDENTIFIER,
     @KyThuatVienId UNIQUEIDENTIFIER,
     @Hemoglobin DECIMAL(4, 1),
@@ -474,7 +474,7 @@ BEGIN
         WHERE id = @CheckInId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'checkInId=', @CheckInId, N'; ketLuan=', @KetLuan);
-        EXEC dbo.sp_WriteAuditLog @KyThuatVienId, 'RAPID_SCREENING_TEST', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @KyThuatVienId, 'RAPID_SCREENING_TEST', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -496,9 +496,9 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
--- sp_ProcessBloodBagStockIn: Buoc 3 & 4 - Lay mau, sinh ma tui & nhap kho QUARANTINE
+-- usp_ProcessBloodBagStockIn: Buoc 3 & 4 - Lay mau, sinh ma tui & nhap kho QUARANTINE
 -- ----------------------------------------------------------------------------
-CREATE OR ALTER PROCEDURE dbo.sp_ProcessBloodBagStockIn
+CREATE OR ALTER PROCEDURE dbo.usp_ProcessBloodBagStockIn
     @CheckInId UNIQUEIDENTIFIER,
     @TheTichThucTe INT,
     @ViTriKhoLanhTamThoi NVARCHAR(100) = NULL,
@@ -578,7 +578,7 @@ BEGIN
         WHERE id = @EventId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'bagId=', @BagId, N'; maVach=', @MaVach, N'; status=QUARANTINE');
-        EXEC dbo.sp_WriteAuditLog @CollectedBy, 'COLLECT_BLOOD_BAG', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @CollectedBy, 'COLLECT_BLOOD_BAG', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -604,10 +604,10 @@ END;
 GO
 
 /* =====================================================================
-   5. dbo.sp_QuickUpdateVolume
+   5. dbo.usp_QuickUpdateVolume
    Cap nhat nhanh luong mau can hien (250 / 350 / 450 ml) tai buoc CHO_LAY_MAU
    ===================================================================== */
-CREATE OR ALTER PROCEDURE dbo.sp_QuickUpdateVolume
+CREATE OR ALTER PROCEDURE dbo.usp_QuickUpdateVolume
     @CheckInId UNIQUEIDENTIFIER,
     @TheTich INT,
     @ActorId UNIQUEIDENTIFIER,
@@ -636,7 +636,7 @@ BEGIN
         WHERE checkInId = @CheckInId;
 
         DECLARE @LogDetail NVARCHAR(500) = CONCAT(N'checkInId=', @CheckInId, N'; theTich=', @TheTich);
-        EXEC dbo.sp_WriteAuditLog @ActorId, 'QUICK_UPDATE_VOLUME', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @ActorId, 'QUICK_UPDATE_VOLUME', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 
@@ -657,10 +657,10 @@ END;
 GO
 
 /* =====================================================================
-   6. dbo.sp_EditMedicalRecord
+   6. dbo.usp_EditMedicalRecord
    Chinh sua thong tin y te: the tich, ket luan, sinh hieu, buoc hien tai
    ===================================================================== */
-CREATE OR ALTER PROCEDURE dbo.sp_EditMedicalRecord
+CREATE OR ALTER PROCEDURE dbo.usp_EditMedicalRecord
     @CheckInId UNIQUEIDENTIFIER,
     @ActorId UNIQUEIDENTIFIER,
     @HuyetApTamThu INT = NULL,
@@ -740,7 +740,7 @@ BEGIN
             N'checkInId=', @CheckInId, N'; buoc=', @BuocHienTai,
             N'; theTich=', COALESCE(@LuongMauDangKy, @TheTichDuocPhep)
         );
-        EXEC dbo.sp_WriteAuditLog @ActorId, 'EDIT_MEDICAL_RECORD', @LogDetail, @DiaChiIP;
+        EXEC dbo.usp_WriteAuditLog @ActorId, 'EDIT_MEDICAL_RECORD', @LogDetail, @DiaChiIP;
 
         COMMIT TRANSACTION;
 

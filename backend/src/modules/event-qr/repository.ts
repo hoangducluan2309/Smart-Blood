@@ -64,7 +64,7 @@ export async function insertDonationEvent(options: {
   const req = mainPool.request();
   bindEventPayloadInputs(req, input, ip);
   req.input('CreatedBy', sql.UniqueIdentifier, createdBy);
-  const result = await req.execute<EventRow>('dbo.sp_CreateDonationEvent');
+  const result = await req.execute<EventRow>('dbo.usp_CreateDonationEvent');
   return result.recordset[0]!;
 }
 
@@ -79,7 +79,7 @@ export async function updateDonationEvent(options: {
   req.input('EventId', sql.UniqueIdentifier, eventId);
   bindEventPayloadInputs(req, input, ip);
   req.input('UpdatedBy', sql.UniqueIdentifier, updatedBy);
-  const result = await req.execute<EventRow>('dbo.sp_UpdateDonationEvent');
+  const result = await req.execute<EventRow>('dbo.usp_UpdateDonationEvent');
   return result.recordset[0]!;
 }
 
@@ -93,7 +93,7 @@ export async function deleteDonationEvent(options: {
   req.input('DeletedBy', sql.UniqueIdentifier, options.deletedBy);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
   const result = await req.execute<{ id: string; maSuKien: string; tenSuKien: string }>(
-    'dbo.sp_DeleteDonationEvent',
+    'dbo.usp_DeleteDonationEvent',
   );
   return result.recordset[0]!;
 }
@@ -186,7 +186,7 @@ export async function changeEventStatus(options: {
     maSuKien: string;
     trangThai: EventStatus;
     updatedAt: Date;
-  }>('dbo.sp_UpdateDonationEventStatus');
+  }>('dbo.usp_UpdateDonationEventStatus');
   return result.recordset[0]!;
 }
 

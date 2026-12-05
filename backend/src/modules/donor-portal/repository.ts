@@ -117,7 +117,7 @@ export async function callRegisterDonorAccount(options: RegisterDonorOptions) {
     donorId: string;
     email: string;
     trangThai: UserStatus;
-  }>('dbo.sp_RegisterDonorAccount');
+  }>('dbo.usp_RegisterDonorAccount');
   return res.recordset[0]!;
 }
 
@@ -137,7 +137,7 @@ export async function callActivateDonorAccount(options: {
     userId: string;
     donorId: string;
     trangThai: UserStatus;
-  }>('dbo.sp_ActivateDonorAccount');
+  }>('dbo.usp_ActivateDonorAccount');
   return res.recordset[0]!;
 }
 
@@ -185,7 +185,7 @@ export async function callUpdateUserPassword(options: {
   req.input('UserId', sql.UniqueIdentifier, options.userId);
   req.input('MatKhauHash', sql.VarChar(255), options.matKhauHash);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
-  await req.execute('dbo.sp_UpdateUserPassword');
+  await req.execute('dbo.usp_UpdateUserPassword');
 }
 
 export async function callRecordAuthAudit(options: {
@@ -199,7 +199,7 @@ export async function callRecordAuthAudit(options: {
   req.input('HanhDong', sql.VarChar(60), options.hanhDong);
   req.input('ChiTiet', sql.NVarChar(2000), options.chiTiet);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
-  await req.execute('dbo.sp_WriteAuditLog');
+  await req.execute('dbo.usp_WriteAuditLog');
 }
 
 async function queryDonorHistorySummary(userId: string): Promise<{
@@ -377,7 +377,7 @@ export async function callAdminCreateUser(options: {
   req.input('HospitalId', sql.UniqueIdentifier, options.hospitalId);
   req.input('LaNguoiPheDuyet', sql.Bit, options.laNguoiPheDuyet ? 1 : 0);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
-  const res = await req.execute<AdminUserSummaryRow>('dbo.sp_AdminCreateUser');
+  const res = await req.execute<AdminUserSummaryRow>('dbo.usp_AdminCreateUser');
   return res.recordset[0]!;
 }
 
@@ -396,7 +396,7 @@ export async function callAdminUpdateUserRole(options: {
   req.input('HospitalId', sql.UniqueIdentifier, options.hospitalId);
   req.input('LaNguoiPheDuyet', sql.Bit, options.laNguoiPheDuyet ? 1 : 0);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
-  const res = await req.execute<AdminUserSummaryRow>('dbo.sp_AdminUpdateUserRole');
+  const res = await req.execute<AdminUserSummaryRow>('dbo.usp_AdminUpdateUserRole');
   return res.recordset[0]!;
 }
 
@@ -419,14 +419,14 @@ export async function callAdminUpdateUserStatus(options: {
     laNguoiPheDuyet: boolean;
     emailDaXacThuc: boolean;
     trangThai: UserStatus;
-  }>('dbo.sp_AdminUpdateUserStatus');
+  }>('dbo.usp_AdminUpdateUserStatus');
   return res.recordset[0]!;
 }
 
 export async function queryUserProfile(userId: string): Promise<RawUserProfileRow | null> {
   const req = mainPool.request();
   req.input('UserId', sql.UniqueIdentifier, userId);
-  const res = await req.execute<RawUserProfileRow>('dbo.sp_GetDonorProfile');
+  const res = await req.execute<RawUserProfileRow>('dbo.usp_GetDonorProfile');
   return res.recordset[0] ?? null;
 }
 
@@ -451,7 +451,7 @@ export async function callUpdateDonorProfile(options: {
     soDienThoai: string | null;
     diaChi: string | null;
     laNhomMauHiem: boolean;
-  }>('dbo.sp_UpdateDonorProfile');
+  }>('dbo.usp_UpdateDonorProfile');
   return res.recordset[0]!;
 }
 

@@ -44,7 +44,7 @@ export async function callLookupDonorByCccd(
   req.input('NgaySinh', sql.Date, input.ngaySinh ?? null);
   req.input('MinIntervalDays', sql.Int, MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS);
 
-  const result = await req.execute<LookupDonorRow>('dbo.sp_LookupDonorByCCCD');
+  const result = await req.execute<LookupDonorRow>('dbo.usp_LookupDonorByCCCD');
   return result.recordset[0]!;
 }
 
@@ -68,6 +68,6 @@ export async function callSubmitDonorCheckIn(options: {
   req.input('TrackingToken', sql.VarChar(128), trackingToken);
   req.input('MinIntervalDays', sql.Int, MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS);
 
-  const result = await req.execute<SubmitCheckInRow>('dbo.sp_SubmitDonorCheckIn');
+  const result = await req.execute<SubmitCheckInRow>('dbo.usp_SubmitDonorCheckIn');
   return result.recordset[0]!;
 }

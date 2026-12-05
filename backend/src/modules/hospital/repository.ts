@@ -62,7 +62,7 @@ export async function callCreateEmergencyRequest(options: {
     mucDoKhan: string;
     trangThaiXuLy: string;
     createdAt: Date;
-  }>('dbo.sp_CreateEmergencyRequest');
+  }>('dbo.usp_CreateEmergencyRequest');
   return res.recordset[0]!;
 }
 
@@ -101,7 +101,7 @@ export async function callAcknowledgeEmergencyRequest(options: {
     trangThaiXuLy: string;
     thoiGianXacNhan: Date | null;
     nguoiXacNhanId: string | null;
-  }>('dbo.sp_AcknowledgeEmergencyRequest');
+  }>('dbo.usp_AcknowledgeEmergencyRequest');
   return res.recordset[0]!;
 }
 
@@ -130,7 +130,7 @@ export async function callDispatchBloodBagsFefo(options: {
   req.input('DispatchedBy', sql.UniqueIdentifier, options.dispatchedBy);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
 
-  const res = await req.execute('dbo.sp_DispatchMultipleBloodBagsFEFO');
+  const res = await req.execute('dbo.usp_DispatchMultipleBloodBagsFEFO');
   const recordsets = res.recordsets as unknown as [
     Array<{ dispatchId: string; hospitalId: string; bienSoXe: string; taiXeHotline: string }>,
     Array<{
@@ -164,7 +164,7 @@ export async function callUpdateBloodDispatch(options: {
   req.input('UpdatedBy', sql.UniqueIdentifier, options.updatedBy);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
 
-  const res = await req.execute('dbo.sp_UpdateBloodDispatch');
+  const res = await req.execute('dbo.usp_UpdateBloodDispatch');
   const recordsets = res.recordsets as unknown as [
     Array<{ dispatchId: string; hospitalId: string; bienSoXe: string; taiXeHotline: string }>,
     Array<{ nhomMau: BloodType; rhFactor: RhFactor }>,
@@ -185,7 +185,7 @@ export async function callDeleteBloodDispatch(options: {
   req.input('DeletedBy', sql.UniqueIdentifier, options.deletedBy);
   req.input('DiaChiIP', sql.VarChar(45), options.ip);
 
-  const res = await req.execute('dbo.sp_DeleteBloodDispatch');
+  const res = await req.execute('dbo.usp_DeleteBloodDispatch');
   const recordsets = res.recordsets as unknown as [
     Array<{ dispatchId: string; hospitalId: string }>,
     Array<{ bagId: string; maVachTuiMau: string; nhomMau: BloodType; rhFactor: RhFactor }>,
@@ -224,7 +224,7 @@ export async function callDispatchSingleBloodBag(options: {
     maVachTuiMau: string;
     nhomMau: BloodType;
     rhFactor: RhFactor;
-  }>('dbo.sp_DispatchSingleBloodBagFEFO');
+  }>('dbo.usp_DispatchSingleBloodBagFEFO');
   return res.recordset[0]!;
 }
 
@@ -252,7 +252,7 @@ export async function callHospitalReceiveBloodBag(options: {
     laNhomMauHiem: boolean;
     donorPhone: string | null;
     donorEmail: string | null;
-  }>('dbo.sp_HospitalReceiveBloodBag');
+  }>('dbo.usp_HospitalReceiveBloodBag');
   return res.recordset[0]!;
 }
 
