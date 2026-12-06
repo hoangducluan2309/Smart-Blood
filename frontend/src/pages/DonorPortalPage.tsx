@@ -9,18 +9,20 @@ import {
   Edit3,
   ExternalLink,
   KeyRound,
+  Radio,
   Save,
   ShieldCheck,
   Trash2,
   User,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Alert, Badge, BloodGroupPill, Card } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiDownloadBlob, apiRequest, ApiClientError } from '../lib/api';
+import { createNamespaceSocket } from '../lib/socket';
 import {
   filterTv2BloodBags,
   filterTv2Events,
@@ -47,6 +49,96 @@ interface DonorHistoryApiItem {
   nhomMau?: BloodType | null;
   rhFactor?: RhFactor | null;
   trangThaiTuiMau?: string | null;
+}
+
+function formatEventTime(value?: string | null): string {
+  if (!value) return '--:--';
+  const isoMatch = value.match(/T(\d{2}:\d{2})/);
+  if (isoMatch?.[1]) return isoMatch[1];
+  const timeMatch = value.match(/^(\d{2}:\d{2})/);
+  if (timeMatch?.[1]) return timeMatch[1];
+  return value.slice(0, 5);
+}
+
+function getMedicalProgressBadge(reg: {
+  trangThaiDuyet: 'CHO_DUYET' | 'DA_DUYET' | 'TU_CHOI';
+  buocHienTai?: string | null;
+  bloodBagStatus?: string | null;
+}): { label: string; className: string } {
+  if (reg.trangThaiDuyet === 'CHO_DUYET') {
+    return {
+      label: 'Chờ duyệt lịch',
+      className: 'bg-slate-50 border-slate-200 text-slate-600',
+    };
+  }
+  if (reg.trangThaiDuyet === 'TU_CHOI') {
+    return {
+      label: 'Không đủ điều kiện',
+      className: 'bg-rose-50 border-rose-200 text-rose-700',
+    };
+  }
+
+  switch (reg.buocHienTai) {
+    case 'CHO_XET_NGHIEM':
+      return {
+        label: 'Chờ xét nghiệm nhanh',
+        className: 'bg-amber-50 border-amber-200 text-amber-800',
+      };
+    case 'CHO_LAY_MAU':
+      return {
+        label: 'Chờ thu nhận túi máu',
+        className: 'bg-rose-50 border-rose-200 text-rose-700',
+      };
+    case 'TAM_HOAN':
+      return {
+        label: 'Tạm hoãn',
+        className: 'bg-rose-100 border-rose-300 text-rose-800',
+      };
+    case 'HOAN_THANH':
+      switch (reg.bloodBagStatus) {
+        case 'QUARANTINE':
+          return {
+            label: 'Kho cách ly & sàng lọc',
+            className: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+          };
+        case 'IN_STOCK':
+          return {
+            label: 'Đã nhập kho sẵn sàng ✓',
+            className: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+          };
+        case 'IN_TRANSIT':
+          return {
+            label: 'Đang điều phối tới BV',
+            className: 'bg-sky-50 border-sky-200 text-sky-700',
+          };
+        case 'HOSPITAL_RECEIVED':
+          return {
+            label: 'BV đã tiếp nhận ✓',
+            className: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+          };
+        case 'DISCARDED':
+          return {
+            label: 'Không đạt sàng lọc',
+            className: 'bg-rose-50 border-rose-200 text-rose-700',
+          };
+        case 'EXPIRED':
+          return {
+            label: 'Hết hạn sử dụng',
+            className: 'bg-slate-100 border-slate-200 text-slate-600',
+          };
+        default:
+          return {
+            label: 'Kho cách ly & sàng lọc',
+            className: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+          };
+      }
+    case 'CHO_KHAM':
+    default:
+      return {
+        label: 'Chờ khám lâm sàng',
+        className: 'bg-sky-50 border-sky-200 text-sky-700',
+      };
+  }
 }
 
 export function DonorPortalPage() {
@@ -82,6 +174,8 @@ export function DonorPortalPage() {
   const [healthDeclaration, setHealthDeclaration] = useState('Sức khỏe bình thường, không có tiền sử bệnh tim mạch, không dùng thuốc kháng sinh gần đây');
   const [registering, setRegistering] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const hasConnectedOnceRef = useRef(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -159,6 +253,108 @@ export function DonorPortalPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Kết nối Socket.IO liên tục trên namespace /donor để đồng bộ trạng thái duyệt & bàn khám theo thời gian thực
+  useEffect(() => {
+    if (!user || user.vaiTro !== 'REGISTERED_DONOR') {
+      return;
+    }
+
+    const socket = createNamespaceSocket('/donor');
+
+    socket.on('connect', () => {
+      setSocketConnected(true);
+      if (hasConnectedOnceRef.current) {
+        void loadData();
+      }
+      hasConnectedOnceRef.current = true;
+    });
+
+    socket.on('disconnect', () => {
+      setSocketConnected(false);
+    });
+
+    socket.on('connect_error', () => {
+      setSocketConnected(false);
+    });
+
+    socket.on(
+      'medical:step_updated',
+      (payload: { checkInId: string; stt?: number; buocHienTai: string }) => {
+        const targetId = payload.checkInId?.toLowerCase();
+        let matched = false;
+        setMyRegistrations((current) =>
+          current.map((reg) => {
+            if (reg.id.toLowerCase() !== targetId) return reg;
+            matched = true;
+            return {
+              ...reg,
+              buocHienTai: payload.buocHienTai,
+              stt: typeof payload.stt === 'number' ? payload.stt : reg.stt,
+            };
+          }),
+        );
+        if (
+          !matched ||
+          payload.buocHienTai === 'TAM_HOAN' ||
+          payload.buocHienTai === 'HOAN_THANH'
+        ) {
+          void loadData();
+        }
+      },
+    );
+
+    socket.on(
+      'donor:approval_updated',
+      (payload: {
+        checkInId: string;
+        stt?: number;
+        trangThaiDuyet: 'DA_DUYET' | 'TU_CHOI';
+        ghiChuDuyet?: string | null;
+        buocHienTai?: string;
+      }) => {
+        const targetId = payload.checkInId?.toLowerCase();
+        let matched = false;
+        setMyRegistrations((current) =>
+          current.map((reg) => {
+            if (reg.id.toLowerCase() !== targetId) return reg;
+            matched = true;
+            return {
+              ...reg,
+              trangThaiDuyet: payload.trangThaiDuyet,
+              ghiChuDuyet: payload.ghiChuDuyet ?? reg.ghiChuDuyet,
+              buocHienTai: payload.buocHienTai ?? reg.buocHienTai,
+              stt: typeof payload.stt === 'number' ? payload.stt : reg.stt,
+            };
+          }),
+        );
+        if (!matched) {
+          void loadData();
+        }
+      },
+    );
+
+    socket.on('donor:checkin_submitted', () => {
+      void loadData();
+    });
+
+    socket.on('donor:bag_status_updated', () => {
+      void loadData();
+    });
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadData();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      socket.disconnect();
+      setSocketConnected(false);
+    };
+  }, [user, loadData]);
 
   const handleAvatarFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -637,10 +833,23 @@ export function DonorPortalPage() {
       <Card className="p-5 space-y-4 shadow-sm border border-slate-200">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <CalendarCheck className="h-5 w-5 text-rose-600" />
-              Lịch Hẹn Đăng Ký &amp; Tiến Trình Phê Duyệt Của Hội Chữ Thập Đỏ
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <CalendarCheck className="h-5 w-5 text-rose-600" />
+                Lịch Hẹn Đăng Ký &amp; Tiến Trình Phê Duyệt Của Hội Chữ Thập Đỏ
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                  socketConnected
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-amber-200 bg-amber-50 text-amber-700'
+                }`}
+                title="Đồng bộ trạng thái tự động qua Socket.IO"
+              >
+                <Radio className={`h-2.5 w-2.5 ${socketConnected ? 'animate-pulse' : ''}`} />
+                {socketConnected ? 'Trực tuyến' : 'Đang kết nối...'}
+              </span>
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Theo dõi kết quả phê duyệt lịch hiến máu từ Hội Chữ Thập Đỏ trước khi đến điểm check-in
             </p>
@@ -678,61 +887,99 @@ export function DonorPortalPage() {
                   <th className="py-2.5 px-3">Ngày &amp; Giờ hẹn</th>
                   <th className="py-2.5 px-3">Địa điểm</th>
                   <th className="py-2.5 px-3">Thể tích</th>
-                  <th className="py-2.5 px-3 text-center">Trạng thái duyệt của Hội CTĐ</th>
+                  <th className="py-2.5 px-3 text-center">Trạng thái duyệt</th>
+                  <th className="py-2.5 px-3 text-center">Tiến trình y tế</th>
                   <th className="py-2.5 px-3 text-right">Mã Check-in</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {myRegistrations.map((reg) => (
-                  <tr key={reg.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-slate-900">{reg.tenSuKien}</div>
-                      <div className="text-[11px] font-mono text-slate-500">{reg.maSuKien}</div>
-                    </td>
-                    <td className="py-3 px-3 text-slate-700">
-                      <div>{reg.ngayToChuc?.slice(0, 10)}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {reg.gioBatDau?.slice(0, 5)} - {reg.gioKetThuc?.slice(0, 5)}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-slate-700 max-w-[200px]">
-                      <div className="line-clamp-2">{reg.diaDiem}</div>
-                    </td>
-                    <td className="py-3 px-3 font-semibold text-rose-700">
-                      {reg.luongMauDangKy} ml
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      {reg.trangThaiDuyet === 'CHO_DUYET' ? (
-                        <div className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-bold text-amber-700 animate-pulse">
-                          <Clock className="h-3.5 w-3.5" />
-                          Chờ Hội CTĐ duyệt lịch
+                {myRegistrations.map((reg) => {
+                  const medicalBadge = getMedicalProgressBadge(reg);
+
+                  return (
+                    <tr key={reg.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">{reg.tenSuKien}</div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {reg.maSuKien}
+                          {typeof reg.stt === 'number' && reg.stt > 0
+                            ? ` • STT #${String(reg.stt).padStart(3, '0')}`
+                            : ''}
                         </div>
-                      ) : reg.trangThaiDuyet === 'DA_DUYET' ? (
-                        <div className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-bold text-emerald-700">
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          Đã được duyệt lịch ✓
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                        <div>{reg.ngayToChuc?.slice(0, 10)}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatEventTime(reg.gioBatDau)} - {formatEventTime(reg.gioKetThuc)}
                         </div>
-                      ) : (
-                        <div className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-700">
-                          <X className="h-3.5 w-3.5" />
-                          Từ chối ({reg.ghiChuDuyet || 'Chưa đủ điều kiện'})
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 max-w-[200px]">
+                        <div className="line-clamp-2">{reg.diaDiem}</div>
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-rose-700 whitespace-nowrap">
+                        {reg.luongMauDangKy} ml
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {reg.trangThaiDuyet === 'CHO_DUYET' ? (
+                          <div className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-bold text-amber-700 animate-pulse">
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            <span>Chờ duyệt</span>
+                          </div>
+                        ) : reg.trangThaiDuyet === 'DA_DUYET' ? (
+                          <div className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-700">
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                            <span>Đã duyệt ✓</span>
+                          </div>
+                        ) : (
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <div className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-3 py-1 text-xs font-bold text-rose-700">
+                              <X className="h-3.5 w-3.5 shrink-0" />
+                              <span>Từ chối</span>
+                            </div>
+                            {reg.ghiChuDuyet && (
+                              <span className="text-[10px] text-rose-600 max-w-[140px] truncate" title={reg.ghiChuDuyet}>
+                                {reg.ghiChuDuyet}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <span
+                            className={`inline-flex items-center justify-center rounded-lg border px-2.5 py-1.5 text-xs font-bold leading-snug ${medicalBadge.className}`}
+                          >
+                            {medicalBadge.label}
+                          </span>
+                          {reg.trangThaiDuyet === 'DA_DUYET' &&
+                            reg.buocHienTai === 'TAM_HOAN' &&
+                            reg.lyDoTamHoan && (
+                              <span
+                                className="text-[10px] text-rose-600 max-w-[160px] truncate"
+                                title={reg.lyDoTamHoan}
+                              >
+                                {reg.lyDoTamHoan}
+                              </span>
+                            )}
                         </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      {reg.trangThaiDuyet === 'DA_DUYET' ? (
-                        <Link
-                          to={`/checkin/${reg.eventId}`}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-700 shadow-2xs"
-                        >
-                          Check-in ngay <ExternalLink className="h-3 w-3" />
-                        </Link>
-                      ) : (
-                        <span className="text-slate-400 text-xs italic">Chờ phê duyệt</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        {reg.trangThaiDuyet === 'DA_DUYET' ? (
+                          <Link
+                            to={`/checkin/${reg.eventId}`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 shadow-2xs whitespace-nowrap"
+                          >
+                            Check-in ngay <ExternalLink className="h-3 w-3 shrink-0" />
+                          </Link>
+                        ) : reg.trangThaiDuyet === 'TU_CHOI' ? (
+                          <span className="text-rose-400 text-xs italic">Đã từ chối</span>
+                        ) : (
+                          <span className="text-slate-400 text-xs italic">Chờ phê duyệt</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

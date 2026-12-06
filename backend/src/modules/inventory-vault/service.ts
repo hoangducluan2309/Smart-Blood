@@ -145,6 +145,13 @@ export async function recordBloodBagLabResult(options: {
     rhFactor: updated.rhFactor,
     action: updated.trangThai,
   });
+  if (updated.donorId) {
+    domainEvents.emit('donor:bag_status_updated', {
+      donorId: updated.donorId,
+      bloodBagId: options.bloodBagId,
+      trangThai: updated.trangThai,
+    });
+  }
   return updated;
 }
 

@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
+import { memoryStore } from '../../backend/src/shared/memory-store.js';
 import {
   apiRequest,
   loginAs,
@@ -183,5 +184,157 @@ describe('e2e: socket.io handshakes, privacy filter & red alert latency', () => 
     assert.equal(frame.payload.emergencyId, res.body.data!.emergency.id);
     assert.ok(frame.receivedAtMs - startMs < 1000);
     await emergencyWs.close();
+  });
+
+  it('should stream approval and all medical desk steps continuously to authenticated donor portal socket', async () => {
+    await assert.rejects(() =>
+      connectSocketNamespace({ baseUrl, namespace: '/donor', auth: { token: doctorToken } }),
+    );
+
+    const cccd = `075096${crypto.randomInt(100000, 999999)}`;
+    const email = `donor.${cccd}@smartblood-test.vn`;
+    const reg = await apiRequest<{ accessToken?: string }>(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/auth/register-donor',
+      body: {
+        cccd,
+        ngaySinh: '1996-05-10',
+        email,
+        matKhau: 'DonorPass@2026',
+        hoTen: 'Tran Thi Realtime',
+        gioiTinh: 'NU',
+        soDienThoai: '0909123456',
+        diaChi: '45 Dong Khoi, Bien Hoa',
+        nhomMau: 'A',
+        rhFactor: '+',
+      },
+    });
+    assert.equal(reg.status, 201, JSON.stringify(reg.body));
+    let donorToken = reg.body.data?.accessToken ?? '';
+    if (!donorToken) {
+      const otpState = memoryStore.get<{ otp: string }>(`otp:verify:${email}`);
+      const verify = await apiRequest<{ accessToken: string }>(baseUrl, {
+        method: 'POST',
+        path: '/api/v1/auth/verify-email-otp',
+        body: { email, cccd, ngaySinh: '1996-05-10', otp: otpState!.otp },
+      });
+      assert.equal(verify.status, 200, JSON.stringify(verify.body));
+      donorToken = verify.body.data!.accessToken;
+    }
+
+    const eventId = await createTodayEvent();
+    const donorWs = await connectSocketNamespace({
+      baseUrl,
+      namespace: '/donor',
+      auth: { token: donorToken },
+    });
+
+    const scheduleRes = await apiRequest<{ id: string; buocHienTai: string; trangThaiDuyet: string }>(
+      baseUrl,
+      {
+        method: 'POST',
+        path: '/api/v1/donor/register-schedule',
+        token: donorToken,
+        body: {
+          eventId,
+          luongMauDangKy: 350,
+          khaiBaoSucKhoe: 'Khoe manh binh thuong',
+        },
+      },
+    );
+    assert.equal(scheduleRes.status, 201, JSON.stringify(scheduleRes.body));
+    const checkInId = scheduleRes.body.data!.id;
+    assert.equal(scheduleRes.body.data!.trangThaiDuyet, 'CHO_DUYET');
+    assert.equal(scheduleRes.body.data!.buocHienTai, 'CHO_KHAM');
+
+    // 1. Red Cross approves schedule
+    const approvalPromise = donorWs.waitForEvent('donor:approval_updated');
+    const approveStepPromise = donorWs.waitForEvent('medical:step_updated');
+    const approveRes = await apiRequest(baseUrl, {
+      method: 'PATCH',
+      path: `/api/v1/events/approvals/${checkInId}`,
+      token: staffToken,
+      body: { trangThaiDuyet: 'DA_DUYET' },
+    });
+    assert.equal(approveRes.status, 200, JSON.stringify(approveRes.body));
+    const [approvalFrame, approveStepFrame] = await Promise.all([
+      approvalPromise,
+      approveStepPromise,
+    ]);
+    assert.equal(approvalFrame.payload.trangThaiDuyet, 'DA_DUYET');
+    assert.equal(approveStepFrame.payload.buocHienTai, 'CHO_KHAM');
+
+    // 2. Clinical exam passes -> CHO_XET_NGHIEM
+    const step2Promise = donorWs.waitForEvent('medical:step_updated');
+    const examRes = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/medical/exam/clinical',
+      token: doctorToken,
+      body: {
+        checkInId,
+        huyetApTamThu: 120,
+        huyetApTamTruong: 80,
+        nhipTim: 75,
+        canNang: 55,
+        theTichDuocPhep: 350,
+        ketLuan: 'DAT',
+      },
+    });
+    assert.equal(examRes.status, 200, JSON.stringify(examRes.body));
+    const step2Frame = await step2Promise;
+    assert.equal(step2Frame.payload.buocHienTai, 'CHO_XET_NGHIEM');
+
+    // 3. Rapid test passes -> CHO_LAY_MAU
+    const step3Promise = donorWs.waitForEvent('medical:step_updated');
+    const rapidRes = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/medical/exam/rapid-test',
+      token: doctorToken,
+      body: {
+        checkInId,
+        hemoglobin: 13.5,
+        testHbsAg: 'AM_TINH',
+        testHCV: 'AM_TINH',
+        testHIV: 'AM_TINH',
+        nhomMauXacNhan: 'A',
+        rhFactor: '+',
+      },
+    });
+    assert.equal(rapidRes.status, 200, JSON.stringify(rapidRes.body));
+    const step3Frame = await step3Promise;
+    assert.equal(step3Frame.payload.buocHienTai, 'CHO_LAY_MAU');
+
+    // 4. Blood bag collection -> HOAN_THANH
+    const step4Promise = donorWs.waitForEvent('medical:step_updated');
+    step4Promise.catch(() => undefined);
+    const collectRes = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/medical/blood-bag/collect',
+      token: doctorToken,
+      body: {
+        checkInId,
+        theTichThucTe: 350,
+      },
+    });
+    assert.equal(collectRes.status, 201, JSON.stringify(collectRes.body));
+    const step4Frame = await step4Promise;
+    assert.equal(step4Frame.payload.buocHienTai, 'HOAN_THANH');
+
+    // Verify REST API returns buocHienTai + bloodBagStatus
+    const myRegs = await apiRequest<
+      Array<{ id: string; trangThaiDuyet: string; buocHienTai: string; bloodBagStatus: string | null }>
+    >(baseUrl, {
+      method: 'GET',
+      path: '/api/v1/donor/my-registrations',
+      token: donorToken,
+    });
+    assert.equal(myRegs.status, 200);
+    const matched = myRegs.body.data!.find((r) => r.id.toLowerCase() === checkInId.toLowerCase());
+    assert.ok(matched);
+    assert.equal(matched.trangThaiDuyet, 'DA_DUYET');
+    assert.equal(matched.buocHienTai, 'HOAN_THANH');
+    assert.equal(matched.bloodBagStatus, 'QUARANTINE');
+
+    await donorWs.close();
   });
 });

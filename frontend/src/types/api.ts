@@ -107,6 +107,8 @@ export interface DonorRegistrationItem {
   khaiBaoSucKhoe?: string | null;
   buocHienTai: string;
   lyDoTamHoan?: string | null;
+  bloodBagStatus?: string | null;
+  maVachTuiMau?: string | null;
   hoTen: string;
   cccd: string;
   soDienThoai?: string | null;

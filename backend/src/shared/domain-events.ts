@@ -16,6 +16,19 @@ export interface DomainEventMap {
     buocHienTai: string;
     lyDoTamHoan?: string | null;
   };
+  'donor:approval_updated': {
+    eventId: string;
+    checkInId: string;
+    stt: number;
+    trangThaiDuyet: 'DA_DUYET' | 'TU_CHOI';
+    ghiChuDuyet?: string | null;
+    buocHienTai: string;
+  };
+  'donor:bag_status_updated': {
+    donorId: string;
+    bloodBagId: string;
+    trangThai: string;
+  };
   'event:progress_updated': {
     eventId: string;
     soLuongThucTe: number;

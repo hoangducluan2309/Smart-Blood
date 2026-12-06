@@ -248,13 +248,23 @@ export async function approveDonorRegistration(options: {
       code: 'DONOR_REGISTRATION_NOT_FOUND',
     });
   }
-  if (options.input.trangThaiDuyet === 'DA_DUYET' && result.approvedMeta) {
-    domainEvents.emit('medical:step_updated', {
+  if (result.approvedMeta) {
+    domainEvents.emit('donor:approval_updated', {
       eventId: result.approvedMeta.eventId,
       checkInId: result.approvedMeta.checkInId,
       stt: result.approvedMeta.stt,
+      trangThaiDuyet: options.input.trangThaiDuyet,
+      ghiChuDuyet: options.input.ghiChuDuyet ?? null,
       buocHienTai: result.approvedMeta.buocHienTai,
     });
+    if (options.input.trangThaiDuyet === 'DA_DUYET') {
+      domainEvents.emit('medical:step_updated', {
+        eventId: result.approvedMeta.eventId,
+        checkInId: result.approvedMeta.checkInId,
+        stt: result.approvedMeta.stt,
+        buocHienTai: result.approvedMeta.buocHienTai,
+      });
+    }
   }
   return { id: result.id, trangThaiDuyet: result.trangThaiDuyet };
 }
@@ -269,6 +279,14 @@ export async function bulkApproveDonorRegistrations(options: {
     nguoiDuyet: options.nguoiDuyet,
   });
   for (const row of result.approvedRows) {
+    domainEvents.emit('donor:approval_updated', {
+      eventId: row.eventId,
+      checkInId: row.checkInId,
+      stt: row.stt,
+      trangThaiDuyet: 'DA_DUYET',
+      ghiChuDuyet: null,
+      buocHienTai: row.buocHienTai,
+    });
     domainEvents.emit('medical:step_updated', {
       eventId: row.eventId,
       checkInId: row.checkInId,

@@ -463,11 +463,14 @@ export async function queryMyRegistrations(userId: string): Promise<any[]> {
     SELECT 
       c.id, c.eventId, c.donorId, e.maSuKien, e.tenSuKien, e.diaDiem, e.ngayToChuc,
       e.gioBatDau, e.gioKetThuc, c.stt, c.luongMauDangKy, c.khaiBaoSucKhoe,
+      c.buocHienTai, c.lyDoTamHoan,
       ISNULL(c.trangThaiDuyet, 'DA_DUYET') AS trangThaiDuyet,
-      c.nguoiDuyet, c.thoiGianDuyet, c.ghiChuDuyet, c.thoiGianCheckIn
+      c.nguoiDuyet, c.thoiGianDuyet, c.ghiChuDuyet, c.thoiGianCheckIn,
+      b.trangThai AS bloodBagStatus, b.maVachTuiMau
     FROM dbo.DonorCheckIns c
     JOIN dbo.Donors d ON c.donorId = d.id
     JOIN dbo.DonationEvents e ON c.eventId = e.id
+    LEFT JOIN dbo.BloodBags b ON b.checkInId = c.id
     WHERE d.userId = @UserId
     ORDER BY c.thoiGianCheckIn DESC;
   `);
@@ -509,6 +512,7 @@ export async function insertDonorScheduleRegistration(options: {
     stt?: number;
     luongMauDangKy?: number;
     khaiBaoSucKhoe?: string;
+    buocHienTai?: string;
     trangThaiDuyet?: string;
     thoiGianCheckIn?: Date;
   }>(`
@@ -564,7 +568,7 @@ export async function insertDonorScheduleRegistration(options: {
     SELECT
       'OK' AS outcome,
       c.id, c.eventId, e.maSuKien, e.tenSuKien, e.diaDiem, e.ngayToChuc,
-      c.stt, c.luongMauDangKy, c.khaiBaoSucKhoe, c.trangThaiDuyet, c.thoiGianCheckIn
+      c.stt, c.luongMauDangKy, c.khaiBaoSucKhoe, c.buocHienTai, c.trangThaiDuyet, c.thoiGianCheckIn
     FROM dbo.DonorCheckIns c
     JOIN dbo.DonationEvents e ON c.eventId = e.id
     WHERE c.id = @CheckInId;
@@ -622,6 +626,7 @@ export async function insertDonorScheduleRegistration(options: {
     stt: row.stt,
     luongMauDangKy: row.luongMauDangKy,
     khaiBaoSucKhoe: row.khaiBaoSucKhoe,
+    buocHienTai: row.buocHienTai ?? 'CHO_KHAM',
     trangThaiDuyet: row.trangThaiDuyet,
     thoiGianCheckIn: row.thoiGianCheckIn,
   };

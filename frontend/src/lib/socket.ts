@@ -9,6 +9,11 @@ export function createNamespaceSocket(
   const token = getStoredToken();
   return io(namespace, {
     transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+    timeout: 20000,
     auth: {
       ...(token ? { token } : {}),
       ...authExtra,
