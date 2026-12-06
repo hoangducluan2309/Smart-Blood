@@ -17,6 +17,13 @@ export const MEDICAL_THRESHOLDS = {
   RED_CELL_SHELF_LIFE_DAYS: 35,
 } as const;
 
+export function hasDonationRecoveryPeriodElapsed(daysSinceLastDonation: number | null): boolean {
+  return (
+    daysSinceLastDonation === null ||
+    daysSinceLastDonation >= MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS
+  );
+}
+
 export interface ClinicalVitalsInput {
   huyetApTamThu: number;
   huyetApTamTruong: number;

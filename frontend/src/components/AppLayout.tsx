@@ -194,12 +194,73 @@ export function AppLayout() {
       setRedAlert(payload);
     });
 
+    const medicalSocket = createNamespaceSocket('/medical');
+    if (user.vaiTro === 'RED_CROSS_STAFF') {
+      medicalSocket.on(
+        'donor:checkin_submitted',
+        (payload: { checkInId: string; hoTen: string; stt: number; thoiGianCheckIn?: string }) => {
+          setIncomingDeliveries((current) => {
+            const notifId = `reg-${payload.checkInId}`;
+            if (current.some((item) => item.dispatchId === notifId)) return current;
+            return [
+              {
+                dispatchId: notifId,
+                destinationHospitalId: '',
+                destinationHospitalName: `Đơn đăng ký mới: ${payload.hoTen} (STT #${payload.stt})`,
+                bienSoXe: 'Chờ duyệt lịch',
+                taiXeHotline: 'Duyệt đăng ký',
+                totalBags: 1,
+                totalVolumeMl: 0,
+                thoiGianXuatKho: payload.thoiGianCheckIn ?? new Date().toISOString(),
+                read: false,
+              },
+              ...current,
+            ].slice(0, 8);
+          });
+        },
+      );
+
+      void apiRequest<{ id: string; hoTen: string; stt: number; thoiGianCheckIn: string; trangThaiDuyet: string }[]>(
+        '/api/v1/events/approvals',
+        { query: { trangThaiDuyet: 'CHO_DUYET' } },
+      )
+        .then(({ data }) => {
+          const pendingRegs = data
+            .filter((reg) => reg.trangThaiDuyet === 'CHO_DUYET')
+            .slice(0, 5)
+            .map((reg) => ({
+              dispatchId: `reg-${reg.id}`,
+              destinationHospitalId: '',
+              destinationHospitalName: `Đơn chờ duyệt: ${reg.hoTen} (STT #${reg.stt})`,
+              bienSoXe: 'Chờ duyệt lịch',
+              taiXeHotline: 'Duyệt đăng ký',
+              totalBags: 1,
+              totalVolumeMl: 0,
+              thoiGianXuatKho: reg.thoiGianCheckIn,
+              read: false,
+            }));
+
+          if (pendingRegs.length > 0) {
+            setIncomingDeliveries((current) => {
+              const existingIds = new Set(current.map((item) => item.dispatchId));
+              const fresh = pendingRegs.filter((item) => !existingIds.has(item.dispatchId));
+              return [...fresh, ...current].slice(0, 8);
+            });
+          }
+        })
+        .catch(() => {
+          // ignore if endpoint unavailable
+        });
+    }
+
     const hospSocket = createNamespaceSocket('/hospital');
     hospSocket.on('hospital:dispatch_created', (payload: IncomingDeliveryPayload) => {
-      if (
+      const isHospitalMatch =
         user.vaiTro === 'HOSPITAL_STAFF' &&
-        user.hospitalId?.toLowerCase() === payload.destinationHospitalId?.toLowerCase()
-      ) {
+        user.hospitalId?.toLowerCase() === payload.destinationHospitalId?.toLowerCase();
+      const isRedCross = user.vaiTro === 'RED_CROSS_STAFF';
+
+      if (isHospitalMatch || isRedCross) {
         setIncomingDeliveries((current) => {
           if (current.some((delivery) => delivery.dispatchId === payload.dispatchId)) return current;
           return [{ ...payload, read: false }, ...current].slice(0, 8);
@@ -207,7 +268,7 @@ export function AppLayout() {
       }
     });
 
-    if (user.vaiTro === 'HOSPITAL_STAFF' && user.hospitalId) {
+    if ((user.vaiTro === 'HOSPITAL_STAFF' && user.hospitalId) || user.vaiTro === 'RED_CROSS_STAFF') {
       void apiRequest<DispatchItem[]>('/api/v1/hospital/dispatches', {
         query: { limit: 'all' },
       })
@@ -215,7 +276,8 @@ export function AppLayout() {
           const pending = data
             .filter(
               (dispatch) =>
-                dispatch.hospitalId?.toLowerCase() === user.hospitalId?.toLowerCase() &&
+                (user.vaiTro === 'RED_CROSS_STAFF' ||
+                  dispatch.hospitalId?.toLowerCase() === user.hospitalId?.toLowerCase()) &&
                 (dispatch.trangThaiGiao === 'IN_TRANSIT' ||
                   dispatch.trangThaiGiao === 'PARTIAL_RECEIVED') &&
                 dispatch.soTuiMau > (dispatch.soTuiDaNhan ?? 0),
@@ -247,6 +309,7 @@ export function AppLayout() {
 
     return () => {
       socket.disconnect();
+      medicalSocket.disconnect();
       hospSocket.disconnect();
     };
   }, [user]);
@@ -364,7 +427,7 @@ export function AppLayout() {
           </div>
         )}
 
-        {user?.vaiTro === 'HOSPITAL_STAFF' && (
+        {(user?.vaiTro === 'HOSPITAL_STAFF' || user?.vaiTro === 'RED_CROSS_STAFF') && (
           <div
             className={`fixed right-3 z-50 flex items-center gap-2 md:right-5 ${
               redAlert ? 'top-12' : 'top-3'
@@ -388,7 +451,9 @@ export function AppLayout() {
                   className="absolute right-0 top-14 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
                 >
                   <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-                    <h2 className="text-sm font-bold text-slate-900">Điều phối máu đến</h2>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {user?.vaiTro === 'RED_CROSS_STAFF' ? 'Thông báo hệ thống' : 'Điều phối máu đến'}
+                    </h2>
                     <div className="flex items-center gap-2">
                       {incomingDeliveries.length > 0 && (
                         <button
@@ -443,14 +508,26 @@ export function AppLayout() {
                             className="block w-full text-left"
                           >
                             <span className="block text-xs font-bold text-slate-900">
-                              Chuyến hàng đến {delivery.tenBenhVien}
+                              {delivery.dispatchId.startsWith('reg-')
+                                ? 'Đơn đăng ký hiến máu mới'
+                                : `Chuyến hàng đến ${delivery.tenBenhVien}`}
                             </span>
                             <span className="mt-1 block text-xs leading-relaxed text-slate-600">
-                              {delivery.tenBenhVienXuat} → {delivery.tenBenhVien}
-                              <br />
-                              {delivery.units} túi nhóm{' '}
-                              {delivery.bloodGroups || `${delivery.bloodType}${delivery.rhFactor}`}
-                              {' · '}Xe {delivery.bienSoXe}
+                              {delivery.dispatchId.startsWith('reg-') ? (
+                                <>
+                                  {delivery.destinationHospitalName || 'Người hiến mới đăng ký'}
+                                  <br />
+                                  Trạng thái: Chờ duyệt lịch
+                                </>
+                              ) : (
+                                <>
+                                  {delivery.tenBenhVienXuat} → {delivery.tenBenhVien}
+                                  <br />
+                                  {delivery.units} túi nhóm{' '}
+                                  {delivery.bloodGroups || `${delivery.bloodType}${delivery.rhFactor}`}
+                                  {' · '}Xe {delivery.bienSoXe}
+                                </>
+                              )}
                             </span>
                             <span className="mt-1 block text-[10px] text-slate-500">
                               {delivery.read ? 'Đã xem' : 'Bấm để đánh dấu đã xem'}
@@ -467,12 +544,18 @@ export function AppLayout() {
                                 ),
                               );
                               setIsIncomingDeliveriesOpen(false);
-                              navigate('/app/hospital#dispatch-history-section');
+                              navigate(
+                                delivery.dispatchId.startsWith('reg-')
+                                  ? '/app/approvals'
+                                  : '/app/hospital#dispatch-history-section',
+                              );
                             }}
                             className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
                           >
                             <PackageCheck className="h-3.5 w-3.5" />
-                            Mở lịch sử tiếp nhận
+                            {delivery.dispatchId.startsWith('reg-')
+                              ? 'Mở Duyệt lịch đăng ký'
+                              : 'Mở lịch sử tiếp nhận'}
                           </button>
                         </article>
                       ))

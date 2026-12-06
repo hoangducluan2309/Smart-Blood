@@ -19,6 +19,7 @@ import {
   callUnlockRareBloodVaultWithOtp,
   callUpsertRareBloodVault,
   findDonorPlaintextContact,
+  insertManualBloodBags,
   queryAuditLogs,
   queryFefoBags,
   queryInventorySummary,
@@ -33,6 +34,7 @@ import type {
   FefoListQuery,
   QuarantineListQuery,
   RecordLabResultInput,
+  CreateManualBloodBagsInput,
   RequestVaultUnlockInput,
   VaultOtpUnlockInput,
 } from './schemas.js';
@@ -473,5 +475,29 @@ export async function listSecurityAuditLogs() {
         expiresAt,
       },
     };
+  });
+}
+
+export async function createManualBloodBags(options: {
+  input: CreateManualBloodBagsInput;
+  actorId: string;
+  actorRole: string;
+  hospitalId: string | null;
+}) {
+  const { input, actorId, actorRole, hospitalId } = options;
+  const isHospital = actorRole === 'HOSPITAL_STAFF' && Boolean(hospitalId);
+  const trangThai = isHospital ? 'HOSPITAL_RECEIVED' : input.trangThai;
+  const destinationHospitalId = isHospital ? hospitalId : null;
+
+  return insertManualBloodBags({
+    nhomMau: input.nhomMau,
+    rhFactor: input.rhFactor,
+    theTich: input.theTich,
+    viTriKhoLanh: input.viTriKhoLanh ?? null,
+    trangThai,
+    destinationHospitalId,
+    nguonGoc: input.nguonGoc ?? null,
+    quantity: input.quantity,
+    actorId,
   });
 }

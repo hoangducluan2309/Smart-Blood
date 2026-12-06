@@ -6,6 +6,7 @@ import { asyncHandler } from '../../shared/async-handler.js';
 import { sendSuccess } from '../../shared/response.js';
 import {
   bagIdParamSchema,
+  createManualBloodBagsSchema,
   emergencyVaultUnlockSchema,
   fefoListQuerySchema,
   quarantineListQuerySchema,
@@ -14,12 +15,14 @@ import {
   requestVaultUnlockSchema,
   vaultOtpUnlockSchema,
   type FefoListQuery,
+  type CreateManualBloodBagsInput,
   type QuarantineListQuery,
   type RecordLabResultInput,
   type RequestVaultUnlockInput,
 } from './schemas.js';
 import {
   emergencyRareBloodVaultUnlock,
+  createManualBloodBags,
   getInventoryOverview,
   listFefoBloodBags,
   listMaskedRareDonors,
@@ -66,6 +69,28 @@ inventoryRouter.get(
     const query = req.query as unknown as QuarantineListQuery;
     const result = await listQuarantineBloodBags(query);
     sendSuccess({ res, data: result.items, pagination: result.pagination });
+  }),
+);
+
+inventoryRouter.post(
+  '/manual',
+  verifyJwt,
+  requireRole('ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'),
+  validateBody(createManualBloodBagsSchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as CreateManualBloodBagsInput;
+    const data = await createManualBloodBags({
+      input,
+      actorId: req.user!.userId,
+      actorRole: req.user!.vaiTro,
+      hospitalId: req.user!.hospitalId ?? null,
+    });
+    sendSuccess({
+      res,
+      statusCode: 201,
+      data,
+      message: `Đã nhập ${data.length} túi máu vào kho thành công`,
+    });
   }),
 );
 

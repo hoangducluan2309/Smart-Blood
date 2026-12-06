@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   evaluateClinicalVitals,
   getCompatibleDonorBloodGroups,
+  hasDonationRecoveryPeriodElapsed,
 } from '../../backend/src/config/medical-thresholds.js';
 
 describe('medical-logic', () => {
@@ -35,5 +36,11 @@ describe('medical-logic', () => {
   it('should allow all 8 blood groups for AB+ recipient', () => {
     const compatible = getCompatibleDonorBloodGroups({ nhomMau: 'AB', rhFactor: '+' });
     assert.equal(compatible.length, 8);
+  });
+
+  it('should enforce the 84-day donation recovery boundary', () => {
+    assert.equal(hasDonationRecoveryPeriodElapsed(null), true);
+    assert.equal(hasDonationRecoveryPeriodElapsed(83), false);
+    assert.equal(hasDonationRecoveryPeriodElapsed(84), true);
   });
 });

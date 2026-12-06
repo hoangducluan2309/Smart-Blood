@@ -513,3 +513,123 @@ export async function findRareVaultByDonorId(
   `);
   return res.recordset[0] ?? null;
 }
+
+
+export interface ManualBloodBagResult {
+  id: string;
+  maVachTuiMau: string;
+  nhomMau: BloodType;
+  rhFactor: RhFactor;
+  theTich: number;
+  trangThai: BloodBagStatus;
+  viTriKhoLanh: string | null;
+}
+
+export async function insertManualBloodBags(options: {
+  nhomMau: BloodType;
+  rhFactor: RhFactor;
+  theTich: number;
+  viTriKhoLanh: string | null;
+  trangThai: BloodBagStatus;
+  destinationHospitalId: string | null;
+  nguonGoc: string | null;
+  quantity: number;
+  actorId: string;
+}): Promise<ManualBloodBagResult[]> {
+  const tx = new sql.Transaction(mainPool);
+  await tx.begin();
+  try {
+    const setupReq = new sql.Request(tx);
+    setupReq.input('ActorId', sql.UniqueIdentifier, options.actorId);
+    const eventRes = await setupReq.query<{ id: string }>(`
+      SELECT TOP 1 id FROM dbo.DonationEvents ORDER BY createdAt DESC;
+    `);
+    let eventId = eventRes.recordset[0]?.id;
+    if (!eventId) {
+      const createEventReq = new sql.Request(tx);
+      createEventReq.input('ActorId', sql.UniqueIdentifier, options.actorId);
+      const createdEvent = await createEventReq.query<{ id: string }>(`
+        INSERT INTO dbo.DonationEvents (maSuKien, tenSuKien, diaDiem, ngayToChuc, gioBatDau, gioKetThuc, chiTieuSoLuong, trangThai, createdBy)
+        OUTPUT INSERTED.id
+        VALUES ('MANUAL-IMPORT', N'Nhập kho thủ công / Ngoại viện', N'Kho máu SmartBlood', CAST(SYSUTCDATETIME() AS DATE), '00:00:00', '23:59:59', 1000, 'ACTIVE', @ActorId);
+      `);
+      eventId = createdEvent.recordset[0].id;
+    }
+
+    const year = new Date().getFullYear();
+    const createdBags: ManualBloodBagResult[] = [];
+    const ketQuaSangLoc = options.trangThai === 'QUARANTINE' ? null : 'DAT';
+
+    for (let i = 0; i < options.quantity; i += 1) {
+      const randomCccd = `99${Math.floor(1000000000 + Math.random() * 9000000000)}`;
+      const donorReq = new sql.Request(tx);
+      donorReq.input('Cccd', sql.Char(12), randomCccd);
+      const createdDonor = await donorReq.query<{ id: string }>(`
+        INSERT INTO dbo.Donors (cccd, hoTen, ngaySinh, gioiTinh, soDienThoai, diaChi)
+        OUTPUT INSERTED.id
+        VALUES (@Cccd, N'Nguồn nhập kho thủ công', '1990-01-01', N'Nam', '0000000000', N'Ngoại viện / Dự trữ');
+      `);
+      const bagDonorId = createdDonor.recordset[0].id;
+
+      const checkInReq = new sql.Request(tx);
+      checkInReq.input('EventId', sql.UniqueIdentifier, eventId);
+      checkInReq.input('DonorId', sql.UniqueIdentifier, bagDonorId);
+      checkInReq.input('LuongMau', sql.Int, options.theTich);
+      checkInReq.input('GhiChu', sql.NVarChar(1000), options.nguonGoc ?? 'Nhập túi máu thủ công');
+      const checkInRes = await checkInReq.query<{ id: string }>(`
+        INSERT INTO dbo.DonorCheckIns (
+          clientRequestId, eventId, donorId, stt, luongMauDangKy, daDongYXuLyDuLieu,
+          khaiBaoSucKhoe, trackingToken, buocHienTai, trangThaiDuyet
+        )
+        OUTPUT INSERTED.id
+        VALUES (
+          NEWID(), @EventId, @DonorId, 1, @LuongMau, 1,
+          @GhiChu, REPLACE(CONVERT(VARCHAR(36), NEWID()), '-', ''), 'HOAN_THANH', 'DA_DUYET'
+        );
+      `);
+      const checkInId = checkInRes.recordset[0].id;
+
+      const randomCode = Math.floor(100000 + Math.random() * 900000);
+      const maVachTuiMau = `BAG-${year}-${randomCode}`;
+
+      const bagReq = new sql.Request(tx);
+      bagReq.input('CheckInId', sql.UniqueIdentifier, checkInId);
+      bagReq.input('MaVach', sql.VarChar(60), maVachTuiMau);
+      bagReq.input('QrCode', sql.NVarChar(200), maVachTuiMau);
+      bagReq.input('NhomMau', sql.VarChar(2), options.nhomMau);
+      bagReq.input('RhFactor', sql.Char(1), options.rhFactor);
+      bagReq.input('TheTich', sql.Int, options.theTich);
+      bagReq.input('TrangThai', sql.VarChar(25), options.trangThai);
+      bagReq.input('DestHospitalId', sql.UniqueIdentifier, options.destinationHospitalId);
+      bagReq.input('KetQuaSangLoc', sql.VarChar(20), ketQuaSangLoc);
+      bagReq.input('ViTriKhoLanh', sql.NVarChar(100), options.viTriKhoLanh);
+
+      const bagRes = await bagReq.query<ManualBloodBagResult>(`
+        INSERT INTO dbo.BloodBags (
+          checkInId, maVachTuiMau, qrCode, nhomMau, rhFactor, theTich,
+          ngayLayMau, ngayHetHan, trangThai, destinationHospitalId, ketQuaSangLoc, viTriKhoLanh
+        )
+        OUTPUT
+          INSERTED.id,
+          INSERTED.maVachTuiMau,
+          INSERTED.nhomMau,
+          INSERTED.rhFactor,
+          INSERTED.theTich,
+          INSERTED.trangThai,
+          INSERTED.viTriKhoLanh
+        VALUES (
+          @CheckInId, @MaVach, @QrCode, @NhomMau, @RhFactor, @TheTich,
+          SYSUTCDATETIME(), DATEADD(DAY, 35, SYSUTCDATETIME()), @TrangThai, @DestHospitalId, @KetQuaSangLoc, @ViTriKhoLanh
+        );
+      `);
+      createdBags.push(bagRes.recordset[0]);
+    }
+
+    await tx.commit();
+    return createdBags;
+  } catch (err) {
+    console.error('[insertManualBloodBags] SQL error:', err);
+    await tx.rollback();
+    throw err;
+  }
+}

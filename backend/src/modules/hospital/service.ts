@@ -7,7 +7,11 @@ import { sendEmail } from '../../shared/mailer.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
 import type { AuthUser } from '../../types/domain.js';
 import { getInventoryOverview } from '../inventory-vault/service.js';
-import { isEmergencyFromPartnerHospital, resolveEmergencyHospitalId } from './sos-access.js';
+import {
+  isEmergencyFromPartnerHospital,
+  isPartnerHospitalId,
+  resolveEmergencyHospitalId,
+} from './sos-access.js';
 import {
   callAcknowledgeEmergencyRequest,
   callCreateEmergencyRequest,
@@ -38,6 +42,15 @@ interface FallbackEmailOptions {
   tenBenhVien: string;
   bloodLabel: string;
   unitsNeeded: number;
+}
+
+function assertSupportedDispatchHospital(hospitalId?: string | null): void {
+  if (isPartnerHospitalId(hospitalId)) return;
+  throw new AppError({
+    message: 'Chỉ hỗ trợ điều phối đến Bệnh viện Đa khoa Đồng Nai và Bệnh viện Đa khoa Thống Nhất.',
+    statusCode: 400,
+    code: 'DISPATCH_HOSPITAL_NOT_SUPPORTED',
+  });
 }
 
 async function sendEmergencyFallbackEmails(options: FallbackEmailOptions): Promise<void> {
@@ -189,6 +202,7 @@ export async function dispatchBloodBagsFefo(options: {
   dispatchedBy: string;
   ip: string | null;
 }) {
+  assertSupportedDispatchHospital(options.input.hospitalId);
   const result = await callDispatchBloodBagsFefo(options);
   const distinctGroups = Array.from(
     new Map(
@@ -218,6 +232,7 @@ export async function updateBloodDispatch(options: {
   updatedBy: string;
   ip: string | null;
 }) {
+  assertSupportedDispatchHospital(options.input.hospitalId);
   const result = await callUpdateBloodDispatch(options);
   const tenBenhVien = await emitDispatchBatchEvents({
     dispatchId: result.dispatch.dispatchId,
@@ -275,6 +290,9 @@ export async function dispatchSingleBloodBag(options: {
   dispatchedBy: string;
   ip: string | null;
 }) {
+  if (options.input.hospitalId) {
+    assertSupportedDispatchHospital(options.input.hospitalId);
+  }
   const result = await callDispatchSingleBloodBag(options);
 
   domainEvents.emit('inventory:stock_changed', {

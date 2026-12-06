@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useSearchParams } 
 
 import { AppLayout } from './components/AppLayout';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { getDefaultPortalPath } from './lib/auth-routing';
 import type { UserRole } from './types/api';
 
 const LandingPage = lazy(() =>
@@ -94,7 +95,7 @@ function RequireRole({
     if (location.pathname === '/app/confirm-bag') {
       return <Navigate to={`/login?redirect=${encodeURIComponent(redirectTarget)}`} replace />;
     }
-    return <Navigate to="/" replace />;
+    return <Navigate to={getDefaultPortalPath(user.vaiTro)} replace />;
   }
   return <>{children}</>;
 }
@@ -102,9 +103,7 @@ function RequireRole({
 function AppIndexRedirect() {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  if (user.vaiTro === 'REGISTERED_DONOR') return <Navigate to="donor" replace />;
-  if (user.vaiTro === 'HOSPITAL_STAFF') return <Navigate to="medical" replace />;
-  return <Navigate to="dashboard" replace />;
+  return <Navigate to={getDefaultPortalPath(user.vaiTro)} replace />;
 }
 
 function HospitalScanRedirect() {

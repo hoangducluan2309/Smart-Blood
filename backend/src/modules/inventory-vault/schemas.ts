@@ -64,9 +64,20 @@ export const vaultOtpUnlockSchema = z.object({
   otp: z.string().trim().regex(/^[0-9]{6}$/, 'Mã OTP gồm đúng 6 chữ số'),
 });
 
+export const createManualBloodBagsSchema = z.object({
+  nhomMau: z.enum(['A', 'B', 'AB', 'O']),
+  rhFactor: z.enum(['+', '-']),
+  theTich: z.union([z.literal(250), z.literal(350), z.literal(450)]),
+  viTriKhoLanh: z.string().trim().max(100).optional(),
+  trangThai: z.enum(['IN_STOCK', 'QUARANTINE']).optional().default('IN_STOCK'),
+  nguonGoc: z.string().trim().max(300).optional(),
+  quantity: z.coerce.number().int().min(1, 'Số lượng tối thiểu là 1').max(100, 'Số lượng tối đa mỗi lần là 100').optional().default(1),
+});
+
 export type FefoListQuery = z.infer<typeof fefoListQuerySchema>;
 export type QuarantineListQuery = z.infer<typeof quarantineListQuerySchema>;
 export type RecordLabResultInput = z.infer<typeof recordLabResultSchema>;
 export type RequestVaultUnlockInput = z.infer<typeof requestVaultUnlockSchema>;
 export type EmergencyVaultUnlockInput = z.infer<typeof emergencyVaultUnlockSchema>;
 export type VaultOtpUnlockInput = z.infer<typeof vaultOtpUnlockSchema>;
+export type CreateManualBloodBagsInput = z.infer<typeof createManualBloodBagsSchema>;

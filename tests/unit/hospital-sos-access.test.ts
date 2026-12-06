@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   isEmergencyFromPartnerHospital,
+  isPartnerHospitalId,
   resolveEmergencyHospitalId,
 } from '../../backend/src/modules/hospital/sos-access.js';
 
@@ -10,6 +11,13 @@ const DONG_NAI_ID = '11111111-1111-1111-1111-111111111101';
 const THONG_NHAT_ID = '11111111-1111-1111-1111-111111111102';
 
 describe('hospital SOS partner access', () => {
+  it('supports dispatch only to the two partner hospitals', () => {
+    assert.equal(isPartnerHospitalId(DONG_NAI_ID), true);
+    assert.equal(isPartnerHospitalId(THONG_NHAT_ID.toUpperCase()), true);
+    assert.equal(isPartnerHospitalId('11111111-1111-1111-1111-111111111103'), false);
+    assert.equal(isPartnerHospitalId(null), false);
+  });
+
   it('allows a hospital to acknowledge SOS requests from its partner', () => {
     assert.equal(isEmergencyFromPartnerHospital(DONG_NAI_ID, THONG_NHAT_ID), true);
     assert.equal(isEmergencyFromPartnerHospital(THONG_NHAT_ID, DONG_NAI_ID), true);

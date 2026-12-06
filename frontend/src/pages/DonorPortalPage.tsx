@@ -101,10 +101,20 @@ export function DonorPortalPage() {
         scopedHistory
           .map((item) => item.ngayHien)
           .sort((a, b) => b.localeCompare(a))[0] ?? null;
-      const daysSinceLastDonation = lastDonationDate
+      const lastDonation = lastDonationDate ? new Date(lastDonationDate) : null;
+      const today = new Date();
+      const daysSinceLastDonation = lastDonation
         ? Math.max(
             0,
-            Math.floor((Date.now() - new Date(lastDonationDate).getTime()) / 86_400_000),
+            Math.floor(
+              (Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) -
+                Date.UTC(
+                  lastDonation.getUTCFullYear(),
+                  lastDonation.getUTCMonth(),
+                  lastDonation.getUTCDate(),
+                )) /
+                86_400_000,
+            ),
           )
         : 0;
       setSummary({
@@ -267,6 +277,12 @@ export function DonorPortalPage() {
 
   const handleRegisterSchedule = async (e: FormEvent) => {
     e.preventDefault();
+    if (summary && !summary.duDieuKienHienLai) {
+      setModalError(
+        `Bạn còn phải chờ ${summary.soNgayConLai} ngày nữa mới đủ khoảng cách tối thiểu 84 ngày.`,
+      );
+      return;
+    }
     if (!selectedEventId) {
       setModalError('Vui lòng chọn chiến dịch hiến máu');
       return;
@@ -636,7 +652,13 @@ export function DonorPortalPage() {
               setModalError(null);
               setShowRegisterModal(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer shadow-sm transition"
+            disabled={Boolean(summary && !summary.duDieuKienHienLai)}
+            title={
+              summary && !summary.duDieuKienHienLai
+                ? `Còn ${summary.soNgayConLai} ngày mới đủ chu kỳ 84 ngày`
+                : undefined
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CalendarPlus className="h-4 w-4" />
             Đăng ký lịch hiến máu mới
@@ -786,6 +808,12 @@ export function DonorPortalPage() {
 
             <form onSubmit={handleRegisterSchedule} className="space-y-4">
               {modalError && <Alert tone="error" message={modalError} />}
+              {summary && !summary.duDieuKienHienLai && (
+                <Alert
+                  tone="error"
+                  message={`Bạn cần chờ thêm ${summary.soNgayConLai} ngày để đủ khoảng cách tối thiểu 84 ngày giữa hai lần hiến máu.`}
+                />
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Chọn chiến dịch hiến máu:
@@ -832,8 +860,8 @@ export function DonorPortalPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={registering}
-                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer shadow-sm disabled:opacity-50"
+                  disabled={registering || Boolean(summary && !summary.duDieuKienHienLai)}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {registering ? 'Đang gửi đăng ký...' : 'Xác nhận gửi đăng ký'}
                 </button>

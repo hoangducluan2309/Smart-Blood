@@ -52,6 +52,7 @@ interface DispatchCartItem {
   bloodType: BloodType;
   rhFactor: RhFactor;
   unitsNeeded: number;
+  selectedBagIds?: string[];
 }
 
 function sameHospitalId(left?: string | null, right?: string | null): boolean {
@@ -325,7 +326,12 @@ export function HospitalPage() {
     };
   }, [coalescedLoadData]);
 
-  const addOrMergeCartItem = (bloodType: BloodType, rhFactor: RhFactor, unitsToAdd: number) => {
+  const addOrMergeCartItem = (
+    bloodType: BloodType,
+    rhFactor: RhFactor,
+    unitsToAdd: number,
+    specificBagId?: string,
+  ) => {
     setError(null);
     setNotice(null);
     const available = inStockBags.filter(
@@ -338,6 +344,10 @@ export function HospitalPage() {
 
     const key = `${bloodType}${rhFactor}`;
     const existing = dispatchCart.find((item) => item.id === key);
+    if (specificBagId && existing?.selectedBagIds?.includes(specificBagId)) {
+      return;
+    }
+
     const nextUnits = (existing?.unitsNeeded ?? 0) + unitsToAdd;
     if (nextUnits > available) {
       setError(
@@ -349,11 +359,25 @@ export function HospitalPage() {
     setDispatchCart((prev) => {
       const found = prev.find((item) => item.id === key);
       if (found) {
+        const nextSelected = specificBagId
+          ? [...(found.selectedBagIds ?? []), specificBagId]
+          : found.selectedBagIds;
         return prev.map((item) =>
-          item.id === key ? { ...item, unitsNeeded: nextUnits } : item,
+          item.id === key
+            ? { ...item, unitsNeeded: nextUnits, selectedBagIds: nextSelected }
+            : item,
         );
       }
-      return [...prev, { id: key, bloodType, rhFactor, unitsNeeded: unitsToAdd }];
+      return [
+        ...prev,
+        {
+          id: key,
+          bloodType,
+          rhFactor,
+          unitsNeeded: unitsToAdd,
+          selectedBagIds: specificBagId ? [specificBagId] : undefined,
+        },
+      ];
     });
   };
 
@@ -381,10 +405,21 @@ export function HospitalPage() {
     }
 
     setDispatchCart((prev) => {
+      const oldItem = prev.find((i) => i.id === oldId);
+      const preservedIds =
+        oldId === newKey
+          ? (oldItem?.selectedBagIds ?? []).slice(0, mergedUnits)
+          : undefined;
       const withoutTarget = prev.filter((i) => i.id !== oldId && i.id !== newKey);
       return [
         ...withoutTarget,
-        { id: newKey, bloodType: editCartBlood, rhFactor: editCartRh, unitsNeeded: mergedUnits },
+        {
+          id: newKey,
+          bloodType: editCartBlood,
+          rhFactor: editCartRh,
+          unitsNeeded: mergedUnits,
+          selectedBagIds: preservedIds,
+        },
       ];
     });
     setEditingCartId(null);
@@ -677,18 +712,31 @@ export function HospitalPage() {
   const reservedAllocation = useMemo(() => {
     const ids = new Set<string>();
     const mlByGroup = new Map<string, number>();
+    const bagsByGroup = new Map<string, typeof inStockBags>();
     for (const item of dispatchCart) {
-      const matching = inStockBags
-        .filter((b) => b.nhomMau === item.bloodType && b.rhFactor === item.rhFactor)
-        .slice(0, item.unitsNeeded);
+      const groupBags = inStockBags.filter(
+        (b) => b.nhomMau === item.bloodType && b.rhFactor === item.rhFactor,
+      );
+      const explicitIds = item.selectedBagIds ?? [];
+      const explicitBags = explicitIds
+        .map((id) => groupBags.find((b) => b.id === id))
+        .filter((b): b is (typeof inStockBags)[number] => Boolean(b));
+      const explicitIdSet = new Set(explicitBags.map((b) => b.id));
+      const remainingNeeded = Math.max(0, item.unitsNeeded - explicitBags.length);
+      const fefoFill = groupBags
+        .filter((b) => !explicitIdSet.has(b.id))
+        .slice(0, remainingNeeded);
+      const matching = [...explicitBags, ...fefoFill].slice(0, item.unitsNeeded);
+
       let mlSum = 0;
       for (const bag of matching) {
         ids.add(bag.id);
         mlSum += bag.theTich || 0;
       }
       mlByGroup.set(item.id, mlSum);
+      bagsByGroup.set(item.id, matching);
     }
-    return { ids, mlByGroup };
+    return { ids, mlByGroup, bagsByGroup };
   }, [dispatchCart, inStockBags]);
 
   const selectedGroupStock = inStockBags.filter(
@@ -1398,7 +1446,7 @@ export function HospitalPage() {
                             onClick={() => {
                               setDispBlood(bag.nhomMau);
                               setDispRh(bag.rhFactor);
-                              addOrMergeCartItem(bag.nhomMau, bag.rhFactor, 1);
+                              addOrMergeCartItem(bag.nhomMau, bag.rhFactor, 1, bag.id);
                             }}
                             className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition shadow-2xs"
                             title="Thêm 1 túi nhóm này vào danh sách mục máu chuyển đi"
@@ -1577,9 +1625,8 @@ export function HospitalPage() {
                             (b) => b.nhomMau === item.bloodType && b.rhFactor === item.rhFactor,
                           );
                           const stockCount = matchingBags.length;
-                          const estimatedMl = matchingBags
-                            .slice(0, item.unitsNeeded)
-                            .reduce((sum, b) => sum + (b.theTich || 0), 0);
+                          const allocatedBags = reservedAllocation.bagsByGroup.get(item.id) ?? [];
+                          const estimatedMl = reservedAllocation.mlByGroup.get(item.id) ?? 0;
                           const remainAfter = stockCount - item.unitsNeeded;
                           const isEditingThis = editingCartId === item.id;
 
@@ -1608,7 +1655,22 @@ export function HospitalPage() {
                                     </select>
                                   </div>
                                 ) : (
-                                  <BloodGroupPill group={item.bloodType} rh={item.rhFactor} />
+                                  <div className="space-y-1">
+                                    <BloodGroupPill group={item.bloodType} rh={item.rhFactor} />
+                                    {allocatedBags.length > 0 && (
+                                      <div className="flex flex-wrap gap-1 pt-0.5">
+                                        {allocatedBags.map((bag) => (
+                                          <span
+                                            key={bag.id}
+                                            className="inline-block rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700"
+                                            title={bag.maVachTuiMau}
+                                          >
+                                            {bag.maVachTuiMau}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
                                 )}
                               </td>
                               <td className="py-2 px-3 font-bold text-slate-900">

@@ -5,6 +5,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Card } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { getPostLoginPath } from '../lib/auth-routing';
+import type { UserRole } from '../types/api';
 
 function AuthShell({
   title,
@@ -47,15 +49,8 @@ export function LoginPage() {
   const safeRedirect =
     rawRedirect.startsWith('/app/') && !rawRedirect.startsWith('//') ? rawRedirect : null;
 
-  const handleNavigateByRole = (role: string) => {
-    if (safeRedirect && role !== 'REGISTERED_DONOR') {
-      navigate(safeRedirect, { replace: true });
-      return;
-    }
-    if (role === 'REGISTERED_DONOR') navigate('/app/donor');
-    else if (role === 'HOSPITAL_STAFF') navigate('/app/medical');
-    else if (role === 'ADMIN') navigate('/app/admin/users');
-    else navigate('/app/dashboard');
+  const handleNavigateByRole = (role: UserRole) => {
+    navigate(getPostLoginPath(role, safeRedirect), { replace: true });
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -263,7 +258,7 @@ export function RegisterDonorPage() {
       // Tu dong dang nhap ngay sau khi dang ky thanh cong
       try {
         const u = await login(email.trim(), matKhau);
-        navigate(u.vaiTro === 'REGISTERED_DONOR' ? '/app/donor' : '/app/dashboard');
+        navigate(getPostLoginPath(u.vaiTro));
       } catch {
         navigate('/login');
       }

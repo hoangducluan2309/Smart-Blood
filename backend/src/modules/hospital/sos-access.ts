@@ -6,6 +6,10 @@ const PARTNER_HOSPITALS: Record<string, string> = {
   '11111111-1111-1111-1111-111111111102': '11111111-1111-1111-1111-111111111101',
 };
 
+export function isPartnerHospitalId(hospitalId?: string | null): boolean {
+  return Boolean(hospitalId && Object.hasOwn(PARTNER_HOSPITALS, hospitalId.toLowerCase()));
+}
+
 export function isEmergencyFromPartnerHospital(
   actorHospitalId: string | null,
   requestHospitalId: string,

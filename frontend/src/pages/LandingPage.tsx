@@ -564,7 +564,7 @@ export function LandingPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <Link
-              to="/app/dashboard"
+              to="/app"
               className="group rounded-2xl border-2 border-rose-200 bg-gradient-to-br from-white to-rose-50/50 p-4 shadow-xs hover:border-rose-400 hover:shadow-md transition"
             >
               <div className="h-9 w-9 rounded-xl bg-rose-600 text-white flex items-center justify-center mb-3 shadow-xs">

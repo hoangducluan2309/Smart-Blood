@@ -13,18 +13,12 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
 import { useAuth } from '../contexts/AuthContext';
+import { getDefaultPortalPath } from '../lib/auth-routing';
 
 export function HeaderNav() {
   const { isAuthenticated, user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
-
-  const getDefaultPortal = () => {
-    if (!user) return '/login';
-    if (user.vaiTro === 'REGISTERED_DONOR') return '/app/donor';
-    if (user.vaiTro === 'HOSPITAL_STAFF') return '/app/medical';
-    return '/app/dashboard';
-  };
 
   const navLinks = [
     { label: 'Trang chủ', to: '/' },
@@ -104,7 +98,7 @@ export function HeaderNav() {
 
             {isAuthenticated ? (
               <Link
-                to={getDefaultPortal()}
+                to={getDefaultPortalPath(user?.vaiTro)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#00558F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#004473] shadow-xs transition whitespace-nowrap"
               >
                 <span>Vào hệ thống</span>
@@ -191,7 +185,7 @@ export function HeaderNav() {
 
           <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
             <Link
-              to="/app/dashboard"
+              to={isAuthenticated ? getDefaultPortalPath(user?.vaiTro) : '/login'}
               onClick={() => setMobileMenuOpen(false)}
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-sky-200 bg-sky-50 py-2.5 font-bold text-[#00558F] hover:bg-sky-100"
             >

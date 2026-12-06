@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 
 import { env, readActiveTunnelUrl } from '../../config/env.js';
+import { MEDICAL_THRESHOLDS } from '../../config/medical-thresholds.js';
 import { AppError } from '../../shared/app-error.js';
 import { domainEvents } from '../../shared/domain-events.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
@@ -228,6 +229,25 @@ export async function approveDonorRegistration(options: {
     nguoiDuyet: options.nguoiDuyet,
     ghiChuDuyet: options.input.ghiChuDuyet,
   });
+  if (result.outcome === 'DONATION_INTERVAL_NOT_MET') {
+    const daysSinceLastDonation = result.daysSinceLastDonation ?? 0;
+    const daysRemaining = Math.max(
+      1,
+      MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS - daysSinceLastDonation,
+    );
+    throw new AppError({
+      message: `Không thể duyệt: người hiến mới hiến máu ${daysSinceLastDonation} ngày trước. Cần đủ ${MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS} ngày (còn ${daysRemaining} ngày).`,
+      statusCode: 409,
+      code: 'DONATION_INTERVAL_NOT_MET',
+    });
+  }
+  if (result.outcome === 'NOT_FOUND') {
+    throw new AppError({
+      message: 'Không tìm thấy đơn đăng ký hiến máu.',
+      statusCode: 404,
+      code: 'DONOR_REGISTRATION_NOT_FOUND',
+    });
+  }
   if (options.input.trangThaiDuyet === 'DA_DUYET' && result.approvedMeta) {
     domainEvents.emit('medical:step_updated', {
       eventId: result.approvedMeta.eventId,

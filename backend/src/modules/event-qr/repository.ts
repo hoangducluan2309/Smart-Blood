@@ -1,6 +1,10 @@
 import sql from 'mssql';
 
 import { mainPool } from '../../config/database.js';
+import {
+  hasDonationRecoveryPeriodElapsed,
+  MEDICAL_THRESHOLDS,
+} from '../../config/medical-thresholds.js';
 import { buildOffsetClause, type PaginationLimitOption } from '../../shared/pagination.js';
 import type { EventStatus } from '../../types/domain.js';
 import type { CreateEventInput, ListEventsQuery, UpdateEventInput } from './schemas.js';
@@ -277,7 +281,7 @@ export async function queryDonorRegistrations(query: {
 
   const rows = dataRes.recordset.map((r: any) => ({
     ...r,
-    hopLe84Ngay: r.soNgayTuLanHienTruoc === null || r.soNgayTuLanHienTruoc >= 84,
+    hopLe84Ngay: hasDonationRecoveryPeriodElapsed(r.soNgayTuLanHienTruoc),
   }));
 
   return { rows, total };
@@ -317,27 +321,112 @@ export async function updateRegistrationApproval(options: {
   trangThaiDuyet: 'DA_DUYET' | 'TU_CHOI';
   nguoiDuyet: string;
   ghiChuDuyet?: string;
-}): Promise<{ id: string; trangThaiDuyet: string; approvedMeta?: ApprovedCheckInMeta }> {
+}): Promise<{
+  id: string;
+  trangThaiDuyet: string;
+  outcome: 'OK' | 'DONATION_INTERVAL_NOT_MET' | 'NOT_FOUND';
+  daysSinceLastDonation?: number | null;
+  approvedMeta?: ApprovedCheckInMeta;
+}> {
   const req = mainPool.request();
   req.input('CheckInId', sql.UniqueIdentifier, options.checkInId);
   req.input('TrangThaiDuyet', sql.VarChar(20), options.trangThaiDuyet);
   req.input('NguoiDuyet', sql.NVarChar(100), options.nguoiDuyet);
   req.input('GhiChuDuyet', sql.NVarChar(255), options.ghiChuDuyet ?? null);
+  req.input('MinIntervalDays', sql.Int, MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS);
 
-  const result = await req.query<ApprovedCheckInMeta>(`
-    UPDATE dbo.DonorCheckIns
+  const result = await req.query<{
+    outcome: 'OK' | 'DONATION_INTERVAL_NOT_MET' | 'NOT_FOUND';
+    daysSinceLastDonation?: number | null;
+    checkInId?: string;
+    eventId?: string;
+    stt?: number;
+    buocHienTai?: string;
+  }>(`
+    DECLARE @Updated TABLE (
+      checkInId UNIQUEIDENTIFIER,
+      eventId UNIQUEIDENTIFIER,
+      stt INT,
+      buocHienTai VARCHAR(30)
+    );
+
+    UPDATE c
     SET trangThaiDuyet = @TrangThaiDuyet,
         nguoiDuyet = @NguoiDuyet,
         thoiGianDuyet = SYSUTCDATETIME(),
         ghiChuDuyet = @GhiChuDuyet,
         updatedAt = SYSUTCDATETIME()
-    OUTPUT inserted.id AS checkInId, inserted.eventId, inserted.stt, inserted.buocHienTai
-    WHERE id = @CheckInId;
+    OUTPUT inserted.id, inserted.eventId, inserted.stt, inserted.buocHienTai
+      INTO @Updated (checkInId, eventId, stt, buocHienTai)
+    FROM dbo.DonorCheckIns c
+    WHERE c.id = @CheckInId
+      AND (
+        @TrangThaiDuyet <> 'DA_DUYET'
+        OR NOT EXISTS (
+          SELECT 1
+          FROM dbo.DonationHistory h
+          WHERE h.donorId = c.donorId
+            AND DATEDIFF(DAY, h.ngayHien, SYSUTCDATETIME()) < @MinIntervalDays
+        )
+      );
+
+    IF EXISTS (SELECT 1 FROM @Updated)
+    BEGIN
+      SELECT 'OK' AS outcome, checkInId, eventId, stt, buocHienTai FROM @Updated;
+      RETURN;
+    END
+
+    IF EXISTS (
+      SELECT 1
+      FROM dbo.DonorCheckIns c
+      WHERE c.id = @CheckInId
+        AND @TrangThaiDuyet = 'DA_DUYET'
+        AND EXISTS (
+          SELECT 1
+          FROM dbo.DonationHistory h
+          WHERE h.donorId = c.donorId
+            AND DATEDIFF(DAY, h.ngayHien, SYSUTCDATETIME()) < @MinIntervalDays
+        )
+    )
+    BEGIN
+      SELECT
+        'DONATION_INTERVAL_NOT_MET' AS outcome,
+        DATEDIFF(DAY, MAX(h.ngayHien), SYSUTCDATETIME()) AS daysSinceLastDonation
+      FROM dbo.DonorCheckIns c
+      JOIN dbo.DonationHistory h ON h.donorId = c.donorId
+      WHERE c.id = @CheckInId;
+      RETURN;
+    END
+
+    SELECT 'NOT_FOUND' AS outcome;
   `);
+  const row = result.recordset[0];
+  if (row?.outcome === 'OK') {
+    if (
+      !row.checkInId ||
+      !row.eventId ||
+      typeof row.stt !== 'number' ||
+      !row.buocHienTai
+    ) {
+      throw new Error('Phê duyệt lịch hiến máu không trả về đủ thông tin check-in.');
+    }
+    return {
+      id: options.checkInId,
+      trangThaiDuyet: options.trangThaiDuyet,
+      outcome: 'OK',
+      approvedMeta: {
+        checkInId: row.checkInId,
+        eventId: row.eventId,
+        stt: row.stt,
+        buocHienTai: row.buocHienTai,
+      },
+    };
+  }
   return {
     id: options.checkInId,
     trangThaiDuyet: options.trangThaiDuyet,
-    approvedMeta: result.recordset[0],
+    outcome: row?.outcome === 'DONATION_INTERVAL_NOT_MET' ? row.outcome : 'NOT_FOUND',
+    daysSinceLastDonation: row?.daysSinceLastDonation ?? null,
   };
 }
 
@@ -349,22 +438,30 @@ export async function bulkApproveRegistrations(options: {
   const req = mainPool.request();
   req.input('NguoiDuyet', sql.NVarChar(100), options.nguoiDuyet);
   req.input('EventId', sql.UniqueIdentifier, options.eventId ?? null);
+  req.input('MinIntervalDays', sql.Int, MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS);
 
   let query = `
-    UPDATE dbo.DonorCheckIns
+    UPDATE c
     SET trangThaiDuyet = 'DA_DUYET',
         nguoiDuyet = @NguoiDuyet,
         thoiGianDuyet = SYSUTCDATETIME(),
         updatedAt = SYSUTCDATETIME()
     OUTPUT inserted.id AS checkInId, inserted.eventId, inserted.stt, inserted.buocHienTai
-    WHERE ISNULL(trangThaiDuyet, 'DA_DUYET') = 'CHO_DUYET'
+    FROM dbo.DonorCheckIns c
+    WHERE ISNULL(c.trangThaiDuyet, 'DA_DUYET') = 'CHO_DUYET'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM dbo.DonationHistory h
+        WHERE h.donorId = c.donorId
+          AND DATEDIFF(DAY, h.ngayHien, SYSUTCDATETIME()) < @MinIntervalDays
+      )
   `;
   if (options.eventId) {
-    query += ` AND eventId = @EventId`;
+    query += ` AND c.eventId = @EventId`;
   }
   if (options.checkInIds && options.checkInIds.length > 0) {
     const ids = options.checkInIds.map((id) => `'${id}'`).join(',');
-    query += ` AND id IN (${ids})`;
+    query += ` AND c.id IN (${ids})`;
   }
 
   const result = await req.query<ApprovedCheckInMeta>(query);

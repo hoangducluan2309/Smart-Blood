@@ -138,6 +138,10 @@ export function ScheduleApprovalPage() {
   }, [campaignPage, campaignPageCount]);
 
   const handleApprove = async (item: DonorRegistrationItem) => {
+    if (!item.hopLe84Ngay) {
+      setError('Không thể duyệt: người hiến chưa đủ khoảng cách tối thiểu 84 ngày.');
+      return;
+    }
     setActionLoading(item.id);
     setError(null);
     setNotice(null);
@@ -187,7 +191,7 @@ export function ScheduleApprovalPage() {
         method: 'POST',
         body: { eventId: selectedEventId || undefined },
       });
-      setNotice(`Đã phê duyệt hàng loạt thành công ${res.data.approvedCount} đơn đăng ký!`);
+      setNotice(`Đã phê duyệt ${res.data.approvedCount} đơn đăng ký đủ điều kiện 84 ngày.`);
       await fetchRegistrations();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Phê duyệt hàng loạt thất bại');
@@ -224,7 +228,7 @@ export function ScheduleApprovalPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 self-start sm:pr-14 -mt-2">
           <button
             type="button"
             onClick={() => void fetchRegistrations()}
@@ -240,7 +244,7 @@ export function ScheduleApprovalPage() {
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 cursor-pointer shadow-sm transition disabled:opacity-50"
           >
             <Zap className="h-4 w-4" />
-            {actionLoading === 'bulk' ? 'Đang duyệt...' : 'Duyệt tất cả đơn chờ'}
+            {actionLoading === 'bulk' ? 'Đang duyệt...' : 'Duyệt tất cả đơn đủ điều kiện'}
           </button>
         </div>
       </div>
@@ -428,7 +432,16 @@ export function ScheduleApprovalPage() {
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
                             <Clock className="h-3 w-3 text-slate-400 shrink-0" />
-                            {item.ngayToChuc?.slice(0, 10)}
+                            <span>{item.ngayToChuc?.slice(0, 10)}</span>
+                            {item.thoiGianCheckIn && (
+                              <span className="font-medium text-slate-600">
+                                •{' '}
+                                {new Date(item.thoiGianCheckIn).toLocaleTimeString('vi-VN', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5 flex items-start gap-1">
                             <MapPin className="h-3 w-3 text-slate-400 shrink-0 mt-0.5" />
@@ -493,9 +506,13 @@ export function ScheduleApprovalPage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleApprove(item)}
-                                  disabled={actionLoading === item.id}
+                                  disabled={actionLoading === item.id || !item.hopLe84Ngay}
                                   className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer shadow-2xs transition disabled:opacity-50"
-                                  title="Phê duyệt lịch đăng ký & cấp phiếu STT"
+                                  title={
+                                    item.hopLe84Ngay
+                                      ? 'Phê duyệt lịch đăng ký & cấp phiếu STT'
+                                      : 'Chưa đủ khoảng cách tối thiểu 84 ngày'
+                                  }
                                 >
                                   <UserCheck className="h-3 w-3" />
                                   Duyệt &amp; Cấp STT

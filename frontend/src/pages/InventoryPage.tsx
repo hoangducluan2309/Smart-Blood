@@ -62,6 +62,7 @@ const DISCARD_REASONS = [
 
 const HOSPITAL_DONG_NAI_ID = '11111111-1111-1111-1111-111111111101';
 const HOSPITAL_THONG_NHAT_ID = '11111111-1111-1111-1111-111111111102';
+const DISPATCH_HOSPITAL_IDS = new Set([HOSPITAL_DONG_NAI_ID, HOSPITAL_THONG_NHAT_ID]);
 const HOSPITAL_TRANSFER_PAGE_SIZE = 5;
 const BLOOD_GROUPS: Array<{ blood: BloodType; rh: RhFactor }> = [
   { blood: 'O', rh: '+' },
@@ -150,7 +151,7 @@ export function InventoryPage() {
   const [addRh, setAddRh] = useState<RhFactor>('+');
   const [addVolume, setAddVolume] = useState<250 | 350 | 450>(350);
   const [addLocation, setAddLocation] = useState('Kho chính - Kệ A1 (2-6°C)');
-  const [addInitialStatus, setAddInitialStatus] = useState<'IN_STOCK' | 'QUARANTINE'>('IN_STOCK');
+  const [addQuantity, setAddQuantity] = useState<number>(1);
   const [addSource, setAddSource] = useState('Tiếp nhận ngoại viện / Điều chuyển dự trữ');
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
 
@@ -366,11 +367,14 @@ export function InventoryPage() {
           rhFactor: addRh,
           theTich: addVolume,
           viTriKhoLanh: addLocation.trim() || undefined,
-          trangThai: addInitialStatus,
+          trangThai: 'IN_STOCK',
           nguonGoc: addSource.trim() || undefined,
+          quantity: Math.max(1, Math.min(100, addQuantity || 1)),
         },
       });
-      setNotice(`Đã nhập thành công túi máu ${addNhomMau}${addRh} (${addVolume}ml) vào kho!`);
+      const importedCount = Math.max(1, Math.min(100, addQuantity || 1));
+      setNotice(`Đã nhập thành công ${importedCount} túi máu ${addNhomMau}${addRh} (${addVolume}ml) vào kho!`);
+      setAddQuantity(1);
       setIsAddModalOpen(false);
       await loadAll();
     } catch (err) {
@@ -495,9 +499,12 @@ export function InventoryPage() {
   };
 
   const selectableHospitals = useMemo(() => {
-    if (!isHospitalStaff || !user?.hospitalId) return hospitalsList;
-    return hospitalsList.filter(
-      (h) => h.id.toLowerCase() !== user.hospitalId?.toLowerCase(),
+    const partnerHospitals = hospitalsList.filter((hospital) =>
+      DISPATCH_HOSPITAL_IDS.has(hospital.id.toLowerCase()),
+    );
+    if (!isHospitalStaff || !user?.hospitalId) return partnerHospitals;
+    return partnerHospitals.filter(
+      (hospital) => hospital.id.toLowerCase() !== user.hospitalId?.toLowerCase(),
     );
   }, [hospitalsList, isHospitalStaff, user?.hospitalId]);
 
@@ -607,17 +614,15 @@ export function InventoryPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!isHospitalStaff && (
-            <button
-              type="button"
-              onClick={() => setIsAddModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 cursor-pointer transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              Nhập túi máu
-            </button>
-          )}
+        <div className={`flex items-center gap-2 ${isHospitalStaff ? 'self-start sm:pr-40 -mt-1' : ''}`}>
+          <button
+            type="button"
+            onClick={() => setIsAddModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 cursor-pointer transition-colors"
+          >
+            <Plus className="h-4 w-4" />
+            Nhập túi máu
+          </button>
 
           {!isHospitalStaff && (
             <button
@@ -651,17 +656,46 @@ export function InventoryPage() {
           </Badge>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-          {inventoryGroupSummary.map((group) => (
-            <div
-              key={`${group.blood}${group.rh}`}
-              className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-2"
-            >
-              <BloodGroupPill group={group.blood} rh={group.rh} />
-              <span className="text-sm font-bold tabular-nums text-slate-800">
-                {group.count} túi
-              </span>
-            </div>
-          ))}
+          {inventoryGroupSummary.map((group) => {
+            const firstDispatchableBag = isHospitalStaff
+              ? hospitalStockBags.find(
+                  (bag) =>
+                    bag.nhomMau === group.blood &&
+                    bag.rhFactor === group.rh &&
+                    bag.daysRemaining > 0,
+                )
+              : undefined;
+            const canQuickDispatch = Boolean(isHospitalStaff && user?.hospitalId && firstDispatchableBag);
+
+            if (canQuickDispatch && firstDispatchableBag) {
+              return (
+                <button
+                  key={`${group.blood}${group.rh}`}
+                  type="button"
+                  onClick={() => handleOpenDispatch(firstDispatchableBag)}
+                  title={`Xuất kho nhanh nhóm ${group.blood}${group.rh} theo FEFO`}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/70 px-2 py-2 hover:border-sky-400 hover:bg-sky-100/70 cursor-pointer transition-colors"
+                >
+                  <BloodGroupPill group={group.blood} rh={group.rh} />
+                  <span className="text-sm font-bold tabular-nums text-slate-800">
+                    {group.count} túi
+                  </span>
+                </button>
+              );
+            }
+
+            return (
+              <div
+                key={`${group.blood}${group.rh}`}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-2"
+              >
+                <BloodGroupPill group={group.blood} rh={group.rh} />
+                <span className="text-sm font-bold tabular-nums text-slate-800">
+                  {group.count} túi
+                </span>
+              </div>
+            );
+          })}
         </div>
       </Card>
 
@@ -984,7 +1018,7 @@ export function InventoryPage() {
 
           {/* Pagination Footer */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
-            <div className="flex items-center gap-2">
+            <div className={`flex items-center gap-2 ${isHospitalStaff ? 'self-start sm:pr-40 -mt-1' : ''}`}>
               <span>Hiển thị mỗi trang:</span>
               <select
                 value={fefoLimit}
@@ -1005,7 +1039,7 @@ export function InventoryPage() {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className={`flex items-center gap-2 ${isHospitalStaff ? 'self-start sm:pr-40 -mt-1' : ''}`}>
               <span>
                 Trang <strong>{fefoPagination.page}</strong> / {fefoPagination.totalPages || 1}
               </span>
@@ -1146,7 +1180,7 @@ export function InventoryPage() {
 
             {/* Quarantine Pagination Footer */}
             <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
-              <div className="flex items-center gap-2">
+              <div className={`flex items-center gap-2 ${isHospitalStaff ? 'self-start sm:pr-40 -mt-1' : ''}`}>
                 <span>Số dòng:</span>
                 <select
                   value={quarLimit}
@@ -1164,7 +1198,7 @@ export function InventoryPage() {
                 <span>(Tổng: {quarPagination.total} túi)</span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className={`flex items-center gap-2 ${isHospitalStaff ? 'self-start sm:pr-40 -mt-1' : ''}`}>
                 <span>
                   Trang {quarPagination.page} / {quarPagination.totalPages || 1}
                 </span>
@@ -1429,6 +1463,16 @@ export function InventoryPage() {
                         </div>
                         <div className={`text-xs ${bag.daysRemaining <= 0 ? 'text-rose-600' : 'text-slate-500'}`}>
                           {bag.daysRemaining <= 0 ? 'Đã hết hạn' : `Còn ${bag.daysRemaining} ngày`}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          Nhận:{' '}
+                          {bag.thoiGianTiepNhan
+                            ? new Date(bag.thoiGianTiepNhan).toLocaleDateString('vi-VN', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                              })
+                            : bag.ngayLayMau?.slice(0, 10) || '—'}
                         </div>
                       </td>
                       <td className="py-3 px-3 text-xs text-slate-600">
@@ -1706,18 +1750,46 @@ export function InventoryPage() {
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">
-                    Trạng thái ban đầu *
+                    Số lượng túi *
                   </label>
-                  <select
-                    value={addInitialStatus}
-                    onChange={(e) =>
-                      setAddInitialStatus(e.target.value as 'IN_STOCK' | 'QUARANTINE')
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-semibold"
-                  >
-                    <option value="IN_STOCK">Kho sẵn sàng FEFO (Đã xét nghiệm)</option>
-                    <option value="QUARANTINE">Cách ly (Chờ xét nghiệm)</option>
-                  </select>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAddQuantity((prev) => Math.max(1, prev - 1))}
+                      disabled={addQuantity <= 1}
+                      className="h-9 w-9 rounded-xl border border-slate-300 bg-white text-base font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                      aria-label="Giảm số lượng"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={addQuantity === 0 ? '' : String(addQuantity)}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/\D/g, '');
+                        if (raw === '') {
+                          setAddQuantity(0);
+                          return;
+                        }
+                        const val = Number.parseInt(raw, 10);
+                        setAddQuantity(Math.min(100, val));
+                      }}
+                      onBlur={() => {
+                        if (addQuantity < 1) setAddQuantity(1);
+                      }}
+                      className="w-20 rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAddQuantity((prev) => Math.min(100, prev + 1))}
+                      disabled={addQuantity >= 100}
+                      className="h-9 w-9 rounded-xl border border-slate-300 bg-white text-base font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                      aria-label="Tăng số lượng"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1798,7 +1870,7 @@ export function InventoryPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <Card className="w-full max-w-md p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
+              <div className={`flex items-center gap-2 ${isHospitalStaff ? 'self-start sm:pr-40 -mt-1' : ''}`}>
                 <div className="rounded-xl bg-blue-100 p-2 text-blue-600">
                   <MapPin className="h-5 w-5" />
                 </div>

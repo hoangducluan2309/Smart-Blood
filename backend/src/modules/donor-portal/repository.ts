@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import sql from 'mssql';
 
 import { mainPool } from '../../config/database.js';
+import { MEDICAL_THRESHOLDS } from '../../config/medical-thresholds.js';
 import { AppError } from '../../shared/app-error.js';
 import { buildOffsetClause } from '../../shared/pagination.js';
 import type { BloodType, RhFactor, UserRole, UserStatus } from '../../types/domain.js';
@@ -488,9 +489,17 @@ export async function insertDonorScheduleRegistration(options: {
   req.input('LuongMauDangKy', sql.Int, options.luongMauDangKy);
   req.input('KhaiBaoSucKhoe', sql.NVarChar(1000), healthNote);
   req.input('TrackingToken', sql.VarChar(128), trackingToken);
+  req.input('MinIntervalDays', sql.Int, MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS);
 
   const result = await req.query<{
-    outcome: 'OK' | 'NO_DONOR' | 'NO_EVENT' | 'EVENT_INACTIVE' | 'ALREADY_REGISTERED';
+    outcome:
+      | 'OK'
+      | 'NO_DONOR'
+      | 'NO_EVENT'
+      | 'EVENT_INACTIVE'
+      | 'ALREADY_REGISTERED'
+      | 'DONATION_INTERVAL_NOT_MET';
+    daysSinceLastDonation?: number | null;
     id?: string;
     eventId?: string;
     maSuKien?: string;
@@ -509,6 +518,17 @@ export async function insertDonorScheduleRegistration(options: {
     IF @DonorId IS NULL
     BEGIN
       SELECT 'NO_DONOR' AS outcome;
+      RETURN;
+    END
+
+    DECLARE @DaysSinceLastDonation INT = (
+      SELECT DATEDIFF(DAY, MAX(ngayHien), SYSUTCDATETIME())
+      FROM dbo.DonationHistory
+      WHERE donorId = @DonorId
+    );
+    IF @DaysSinceLastDonation IS NOT NULL AND @DaysSinceLastDonation < @MinIntervalDays
+    BEGIN
+      SELECT 'DONATION_INTERVAL_NOT_MET' AS outcome, @DaysSinceLastDonation AS daysSinceLastDonation;
       RETURN;
     END
 
@@ -577,6 +597,18 @@ export async function insertDonorScheduleRegistration(options: {
       message: 'Bạn đã đăng ký tham gia chiến dịch hiến máu này rồi.',
       statusCode: 409,
       code: 'ALREADY_REGISTERED',
+    });
+  }
+  if (row.outcome === 'DONATION_INTERVAL_NOT_MET') {
+    const daysSinceLastDonation = row.daysSinceLastDonation ?? 0;
+    const daysRemaining = Math.max(
+      1,
+      MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS - daysSinceLastDonation,
+    );
+    throw new AppError({
+      message: `Bạn mới hiến máu ${daysSinceLastDonation} ngày trước. Cần đủ ${MEDICAL_THRESHOLDS.MIN_DONATION_INTERVAL_DAYS} ngày mới được đăng ký hiến máu (còn ${daysRemaining} ngày).`,
+      statusCode: 409,
+      code: 'DONATION_INTERVAL_NOT_MET',
     });
   }
 
