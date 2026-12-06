@@ -1,14 +1,16 @@
-# Database setup
+# Database setup (HienMauDB - SQL Server 2019+)
 
-Use SQL Server Management Studio (or `sqlcmd`) to run the scripts against the same SQL Server instance configured for the backend. In SSMS, connect to the intended SQL Server and execute each complete file (Ctrl+A, F5); do not execute only selected procedure batches.
+Use SQL Server Management Studio (SSMS) or `sqlcmd` to initialize or restore `HienMauDB`.
 
-1. Run `ddl/01-init-schema.sql` to create the schema and safely add any missing columns to an existing `HienMauDB`.
-2. Run `stored-procedures/01-audit-and-events.sql`, then `02-checkin-and-medical.sql`, `03-inventory-and-vault.sql`, and `04-hospital-and-donor.sql`, in that order.
-3. Optionally run `ddl/02-seed-dev.sql` for development data only. It adds users, hospitals, and events, but not donor check-ins.
-4. Run `ddl/03-least-privilege-user.sql` last so the procedures and schema exist before the application permissions are granted.
+## Cách 1: Cài đặt mới từ Script SQL (Khuyên dùng - tương thích mọi phiên bản SQL Server)
+Chạy lần lượt các tệp theo đúng thứ tự (mỗi tệp thực thi toàn bộ bằng `Ctrl+A` -> `F5` trong SSMS):
 
-The stored-procedure and permission scripts check that the active database is `HienMauDB` and stop with a clear error if it is not. Do not run `database/clean-and-seed-master.cjs` on a database whose existing data must be retained; it deletes existing rows before seeding.
+1. `ddl/01-init-schema.sql` — Tạo CSDL `HienMauDB`, 15 bảng, Sequence và View `vw_BloodInventorySummary`.
+2. `stored-procedures/01-audit-and-events.sql`, `02-checkin-and-medical.sql`, `03-inventory-and-vault.sql`, `04-hospital-and-donor.sql` — Tạo toàn bộ Stored Procedures (`usp_*`).
+3. `ddl/04-seed-live-snapshot.sql` — Nạp đầy đủ toàn bộ dữ liệu mẫu/vận hành mới nhất (`Hospitals`, `Users`, `Donors`, `RareBloodVault`, `VaultUnlockRequests`, `DonationEvents`, `DonorCheckIns`, `ClinicalExams`, `ScreeningTests`, `BloodBags`, `DonationHistory`, `EmergencyRequests`, `HospitalDispatches`, `HospitalDispatchBags`, `AuditLogs`).
+   *(Hoặc dùng `ddl/02-seed-dev.sql` / `node database/seed-master-data.cjs` nếu chỉ muốn khởi tạo bộ dữ liệu dev cơ bản.)*
+4. `ddl/03-least-privilege-user.sql` — Cấp quyền tối thiểu cho tài khoản ứng dụng (`EXECUTE` trên Stored Procedures và `INSERT`-only trên `AuditLogs`).
 
-When updating an existing database, run `ddl/01-init-schema.sql` first, then rerun the stored-procedure scripts and the permission script. The schema script does not delete or recreate existing tables.
-
-The application uses `usp_` names for its custom stored procedures to avoid SQL Server's special lookup behavior for names prefixed with `sp_`. When upgrading a database that has the previous `sp_` procedures, run all four stored-procedure files in order using a SQL Server account with permission to create or alter procedures (for example, `db_owner`). The scripts create the new `usp_` procedures in `HienMauDB`; they do not delete procedures from `master` or remove the previous `dbo.sp_` procedures. The application account only needs the existing schema-level `EXECUTE` permission after deployment.
+## Cách 2: Phục hồi nhanh từ bản sao lưu `.bak`
+- Dùng file **`HienMauDB_live_latest.bak`** (bản sao lưu SQL Server 2019 đầy đủ dữ liệu mới nhất) qua tính năng *Restore Database* trong SSMS hoặc lệnh `RESTORE DATABASE`.
+- *(Bản cũ `HienMauDB_backup_before_clean.bak` được giữ lại để đối chiếu khi cần).*

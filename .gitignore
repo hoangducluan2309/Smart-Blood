@@ -6,9 +6,14 @@ build/
 .env
 .env.*
 !.env.example
+.tunnel-url
 logs/
 *.log
 coverage/
 .DS_Store
 Thumbs.db
+.commandcode/
+.skill/
+*.docx
+*.pptx
 frontend/
