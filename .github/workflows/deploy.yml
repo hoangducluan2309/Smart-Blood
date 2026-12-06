@@ -1,0 +1,19 @@
+name: Auto Deploy Smart-Blood
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-smartblood
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'hoangducluan2309/Smart-Blood'
+    runs-on: [self-hosted, linux, x64, smartblood]
+    steps:
+      - name: Cap nhat va khoi dong lai Smart-Blood
+        run: /opt/smartblood/cap-nhat.sh
