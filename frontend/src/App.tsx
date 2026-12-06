@@ -140,7 +140,7 @@ export function App() {
             <Route
               path="dashboard"
               element={
-                <RequireRole roles={['ADMIN', 'RED_CROSS_STAFF']}>
+                <RequireRole roles={['ADMIN']}>
                   <DispatchDashboardPage />
                 </RequireRole>
               }

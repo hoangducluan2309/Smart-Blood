@@ -171,6 +171,18 @@ function EventFormFields({
   );
 }
 
+function getPublicQrBaseUrl(): string {
+  const configured = (import.meta.env.VITE_PUBLIC_URL as string | undefined)?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return window.location.origin;
+    }
+  }
+  return 'https://smartblood.click';
+}
+
 export function EventsPage() {
   const { user } = useAuth();
   const [events, setEvents] = useState<DonationEvent[]>([]);
@@ -386,7 +398,7 @@ export function EventsPage() {
 
   const handleDownloadQr = async (eventId: string) => {
     try {
-      const originParam = typeof window !== 'undefined' ? `&baseUrl=${encodeURIComponent(window.location.origin)}` : '';
+      const originParam = `&baseUrl=${encodeURIComponent(getPublicQrBaseUrl())}`;
       const blob = await apiDownloadBlob(
         `/api/v1/events/${eventId}/qr-download?format=png${originParam}`,
         false,
@@ -842,7 +854,7 @@ export function EventsPage() {
             </div>
             <div className="mt-4 flex justify-center rounded-lg border border-slate-200 bg-white p-3">
               <img
-                src={`/api/v1/events/${selectedQrEvent.id}/qr-download?format=png&baseUrl=${encodeURIComponent(window.location.origin)}`}
+                src={`/api/v1/events/${selectedQrEvent.id}/qr-download?format=png&baseUrl=${encodeURIComponent(getPublicQrBaseUrl())}`}
                 alt={`Mã QR ${selectedQrEvent.maSuKien}`}
                 className="h-64 w-64 object-contain"
               />

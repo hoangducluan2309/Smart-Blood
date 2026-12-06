@@ -1,7 +1,7 @@
 import type { UserRole } from '../types/api';
 
 const ROUTE_ALLOWED_ROLES: Record<string, readonly UserRole[]> = {
-  '/app/dashboard': ['ADMIN', 'RED_CROSS_STAFF'],
+  '/app/dashboard': ['ADMIN'],
   '/app/events': ['ADMIN', 'RED_CROSS_STAFF'],
   '/app/approvals': ['ADMIN', 'RED_CROSS_STAFF'],
   '/app/medical': ['ADMIN', 'HOSPITAL_STAFF', 'RED_CROSS_STAFF'],
@@ -17,9 +17,9 @@ const ROUTE_ALLOWED_ROLES: Record<string, readonly UserRole[]> = {
 export function getDefaultPortalPath(role?: UserRole | null): string {
   switch (role) {
     case 'ADMIN':
-      return '/app/admin/users';
-    case 'RED_CROSS_STAFF':
       return '/app/dashboard';
+    case 'RED_CROSS_STAFF':
+      return '/app/events';
     case 'HOSPITAL_STAFF':
       return '/app/medical';
     case 'REGISTERED_DONOR':
