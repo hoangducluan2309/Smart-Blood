@@ -1,12 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcrypt';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 
-import { env } from '../../config/env.js';
 import { MEDICAL_THRESHOLDS } from '../../config/medical-thresholds.js';
 import { signAccessToken } from '../../middleware/auth.js';
 import { AppError } from '../../shared/app-error.js';
@@ -14,6 +11,12 @@ import { logger } from '../../shared/logger.js';
 import { buildOtpEmailHtml, sendEmail } from '../../shared/mailer.js';
 import { memoryStore, TTL_POLICIES } from '../../shared/memory-store.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
+import {
+  normalizePdfText,
+  registerVietnameseFonts,
+  resolveBackendAssetPath,
+} from '../../shared/pdf-fonts.js';
+import { resolveClientBaseUrl } from '../event-qr/service.js';
 import { decryptVaultField } from '../../shared/vault-crypto.js';
 import type {
   AuthUser,
@@ -410,36 +413,7 @@ export async function getDonorDonationHistory(options: {
   };
 }
 
-let cachedCertificateFonts: { regular: string; bold: string } | null = null;
 let cachedCertificateBgBuffer: Buffer | null | undefined;
-
-function resolveCertificateFonts(): { regular: string; bold: string } {
-  if (cachedCertificateFonts) {
-    return cachedCertificateFonts;
-  }
-  const candidates = [
-    {
-      regular: 'C:\\Windows\\Fonts\\arial.ttf',
-      bold: 'C:\\Windows\\Fonts\\arialbd.ttf',
-    },
-    {
-      regular: 'C:\\Windows\\Fonts\\segoeui.ttf',
-      bold: 'C:\\Windows\\Fonts\\segoeuib.ttf',
-    },
-    {
-      regular: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-      bold: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-    },
-  ];
-  for (const pair of candidates) {
-    if (fs.existsSync(pair.regular) && fs.existsSync(pair.bold)) {
-      cachedCertificateFonts = pair;
-      return pair;
-    }
-  }
-  cachedCertificateFonts = { regular: 'Helvetica', bold: 'Helvetica-Bold' };
-  return cachedCertificateFonts;
-}
 
 function formatCertificateDate(date: Date): string {
   const dd = String(date.getUTCDate()).padStart(2, '0');
@@ -452,13 +426,7 @@ function getCertificateBackgroundBuffer(): Buffer | null {
   if (cachedCertificateBgBuffer !== undefined) {
     return cachedCertificateBgBuffer;
   }
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(currentDir, '../../../assets/certificate-bg.jpg'),
-    path.resolve(process.cwd(), 'assets/certificate-bg.jpg'),
-    path.resolve(process.cwd(), 'backend/assets/certificate-bg.jpg'),
-  ];
-  const bgPath = candidates.find((candidate) => fs.existsSync(candidate));
+  const bgPath = resolveBackendAssetPath('certificate-bg.jpg');
   cachedCertificateBgBuffer = bgPath ? fs.readFileSync(bgPath) : null;
   return cachedCertificateBgBuffer;
 }
@@ -468,19 +436,12 @@ function drawCertificateContent(
   options: { cert: CertificateRow; qrBuffer: Buffer },
 ): void {
   const { cert, qrBuffer } = options;
-  const fonts = resolveCertificateFonts();
-  const hasCustomFont = fonts.regular !== 'Helvetica';
-  const regularFont = hasCustomFont ? 'ViSansRegular' : 'Helvetica';
-  const boldFont = hasCustomFont ? 'ViSansBold' : 'Helvetica-Bold';
-
-  if (hasCustomFont) {
-    doc.registerFont('ViSansRegular', fonts.regular);
-    doc.registerFont('ViSansBold', fonts.bold);
-  }
+  const { regularFont, boldFont } = registerVietnameseFonts(doc);
 
   const pageWidth = doc.page.width;
   const pageHeight = doc.page.height;
-  const contentWidth = pageWidth - 128;
+  const contentX = 64;
+  const contentWidth = pageWidth - contentX * 2;
 
   // Hinh nen giay chung nhan 3D bieu tuong Chu Thap Do
   const bgBuffer = getCertificateBackgroundBuffer();
@@ -502,7 +463,7 @@ function drawCertificateContent(
     .font(boldFont)
     .fillColor('#00558F')
     .fontSize(12)
-    .text('HỘI CHỮ THẬP ĐỎ THÀNH PHỐ ĐỒNG NAI — SMARTBLOOD', 64, 54, {
+    .text(normalizePdfText('HỘI CHỮ THẬP ĐỎ THÀNH PHỐ ĐỒNG NAI — SMARTBLOOD'), contentX, 54, {
       width: contentWidth,
       align: 'center',
     });
@@ -512,7 +473,7 @@ function drawCertificateContent(
     .font(boldFont)
     .fillColor('#BA1C1D')
     .fontSize(24)
-    .text('GIẤY CHỨNG NHẬN HIẾN MÁU NHÂN ĐẠO', {
+    .text(normalizePdfText('GIẤY CHỨNG NHẬN HIẾN MÁU NHÂN ĐẠO'), contentX, doc.y, {
       width: contentWidth,
       align: 'center',
     });
@@ -522,58 +483,83 @@ function drawCertificateContent(
     .font(regularFont)
     .fillColor('#475569')
     .fontSize(11)
-    .text('Ghi nhận nghĩa cử cao đẹp hiến máu cứu người tình nguyện', {
-      width: contentWidth,
-      align: 'center',
-    });
+    .text(
+      normalizePdfText('Ghi nhận nghĩa cử cao đẹp hiến máu cứu người tình nguyện'),
+      contentX,
+      doc.y,
+      {
+        width: contentWidth,
+        align: 'center',
+      },
+    );
 
+  // Noi dung chi tiet (tinh toa do X chinh xac de khong bao gio chong chu)
   doc.moveDown(1.3);
+  const nameLineY = doc.y;
+  const namePrefix = normalizePdfText('Chứng nhận Ông/Bà: ');
+  const donorUpperName = normalizePdfText(cert.hoTen.toLocaleUpperCase('vi-VN'));
   doc.font(regularFont).fillColor('#0F172A').fontSize(14);
+  const namePrefixWidth = doc.widthOfString(namePrefix);
+  doc.text(namePrefix, contentX, nameLineY, { lineBreak: false });
   doc
-    .text('Chứng nhận Ông/Bà: ', { continued: true, width: contentWidth })
     .font(boldFont)
     .fillColor('#00558F')
-    .text(cert.hoTen.toUpperCase());
+    .fontSize(14.5)
+    .text(donorUpperName, contentX + namePrefixWidth, nameLineY - 0.5, {
+      width: Math.max(120, contentWidth - namePrefixWidth),
+    });
 
-  doc.moveDown(0.45);
+  doc.moveDown(0.55);
+  const cccdLineY = doc.y;
+  const cccdPrefix = normalizePdfText(`Số CCCD: ${cert.cccd}     |     Nhóm máu: `);
+  const bloodGroupText = normalizePdfText(`${cert.nhomMau}${cert.rhFactor}`);
+  doc.font(regularFont).fillColor('#0F172A').fontSize(13);
+  const cccdPrefixWidth = doc.widthOfString(cccdPrefix);
+  doc.text(cccdPrefix, contentX, cccdLineY, { lineBreak: false });
   doc
-    .font(regularFont)
-    .fillColor('#0F172A')
-    .fontSize(13)
-    .text(`Số CCCD: ${cert.cccd}     |     Nhóm máu: `, {
-      continued: true,
-      width: contentWidth,
-    })
     .font(boldFont)
     .fillColor('#BA1C1D')
-    .text(`${cert.nhomMau}${cert.rhFactor}`);
+    .fontSize(13.5)
+    .text(bloodGroupText, contentX + cccdPrefixWidth, cccdLineY - 0.5, {
+      width: Math.max(80, contentWidth - cccdPrefixWidth),
+    });
 
-  doc.moveDown(0.45);
+  doc.moveDown(0.55);
   doc
     .font(regularFont)
     .fillColor('#0F172A')
     .fontSize(13)
     .text(
-      `Đã tham gia hiến máu tình nguyện tại: ${cert.tenSuKien} (${cert.diaDiem})`,
+      normalizePdfText(
+        `Đã tham gia hiến máu tình nguyện tại: ${cert.tenSuKien} (${cert.diaDiem})`,
+      ),
+      contentX,
+      doc.y,
       { width: contentWidth, lineGap: 4 },
     );
 
-  doc.moveDown(0.45);
+  doc.moveDown(0.55);
   doc
     .font(regularFont)
     .fillColor('#0F172A')
     .fontSize(13)
     .text(
-      `Thể tích hiến: ${cert.theTich} ml     |     Ngày hiến: ${formatCertificateDate(cert.ngayHien)}`,
+      normalizePdfText(
+        `Thể tích hiến: ${cert.theTich} ml     |     Ngày hiến: ${formatCertificateDate(cert.ngayHien)}`,
+      ),
+      contentX,
+      doc.y,
       { width: contentWidth },
     );
 
-  doc.moveDown(0.45);
+  doc.moveDown(0.55);
   doc
     .font(regularFont)
     .fillColor('#334155')
     .fontSize(11.5)
-    .text(`Mã túi máu: ${cert.maVachTuiMau}`, { width: contentWidth });
+    .text(normalizePdfText(`Mã túi máu: ${cert.maVachTuiMau}`), contentX, doc.y, {
+      width: contentWidth,
+    });
 
   // Dau do dien tu ben trai
   const stampX = 148;
@@ -583,11 +569,11 @@ function drawCertificateContent(
   doc
     .font(boldFont)
     .fillColor('#BA1C1D')
-    .fontSize(8.5)
-    .text('DẤU ĐỎ ĐIỆN TỬ\nSMARTBLOOD\nĐỒNG NAI', stampX - 44, stampY - 16, {
+    .fontSize(8.2)
+    .text(normalizePdfText('DẤU ĐỎ ĐIỆN TỬ\nSMARTBLOOD\nĐỒNG NAI'), stampX - 44, stampY - 19, {
       width: 88,
       align: 'center',
-      lineGap: 2,
+      lineGap: 2.5,
     });
 
   // Ma QR ben phai
@@ -599,14 +585,14 @@ function drawCertificateContent(
     .font(regularFont)
     .fillColor('#64748B')
     .fontSize(8.5)
-    .text('Quét QR để xác thực chứng nhận', qrX - 14, qrY + qrSize + 4, {
-      width: qrSize + 28,
+    .text(normalizePdfText('Quét QR để xác thực chứng nhận'), qrX - 18, qrY + qrSize + 5, {
+      width: qrSize + 36,
       align: 'center',
     });
 }
 
 async function renderCertificatePdf(cert: CertificateRow): Promise<Buffer> {
-  const verifyUrl = `${env.APP_BASE_URL}/verify-certificate/${cert.historyId}`;
+  const verifyUrl = `${resolveClientBaseUrl()}/verify-certificate/${cert.historyId}`;
   const qrBuffer = await QRCode.toBuffer(verifyUrl, { margin: 1, width: 160 });
 
   return new Promise((resolve, reject) => {

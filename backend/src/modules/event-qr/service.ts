@@ -7,6 +7,7 @@ import { MEDICAL_THRESHOLDS } from '../../config/medical-thresholds.js';
 import { AppError } from '../../shared/app-error.js';
 import { domainEvents } from '../../shared/domain-events.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
+import { normalizePdfText, registerVietnameseFonts } from '../../shared/pdf-fonts.js';
 import type { EventStatus, PaginationMeta } from '../../types/domain.js';
 import {
   bulkApproveRegistrations,
@@ -161,22 +162,46 @@ async function renderStandeePdf(event: EventRow, qrPngBuffer: Buffer): Promise<B
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    doc.fillColor('#BA1C1D').fontSize(24).text('SMARTBLOOD - NGAY HOI HIEN MAU NHAN DAO', {
-      align: 'center',
-    });
+    const { regularFont, boldFont } = registerVietnameseFonts(doc);
+
+    doc
+      .font(boldFont)
+      .fillColor('#BA1C1D')
+      .fontSize(22)
+      .text(normalizePdfText('SMARTBLOOD — NGÀY HỘI HIẾN MÁU NHÂN ĐẠO'), {
+        align: 'center',
+      });
     doc.moveDown(0.5);
-    doc.fillColor('#0F172A').fontSize(18).text(event.tenSuKien, { align: 'center' });
+    doc
+      .font(boldFont)
+      .fillColor('#0F172A')
+      .fontSize(17)
+      .text(normalizePdfText(event.tenSuKien), { align: 'center' });
     doc.moveDown(0.5);
-    doc.fontSize(12).text(`Ma su kien: ${event.maSuKien} | Dia diem: ${event.diaDiem}`, {
-      align: 'center',
-    });
+    doc
+      .font(regularFont)
+      .fillColor('#334155')
+      .fontSize(12)
+      .text(normalizePdfText(`Mã sự kiện: ${event.maSuKien} | Địa điểm: ${event.diaDiem}`), {
+        align: 'center',
+      });
     doc.moveDown(1.5);
-    doc.image(qrPngBuffer, (doc.page.width - 260) / 2, doc.y, { width: 260 });
-    doc.moveDown(16);
-    doc.fillColor('#00558F').fontSize(14).text(
-      'Quet ma QR de check-in nhanh (khong can dang nhap)',
-      { align: 'center' },
-    );
+    const qrY = doc.y;
+    const qrWidth = 260;
+    doc.image(qrPngBuffer, (doc.page.width - qrWidth) / 2, qrY, { width: qrWidth });
+    doc
+      .font(boldFont)
+      .fillColor('#00558F')
+      .fontSize(13.5)
+      .text(
+        normalizePdfText('Quét mã QR để check-in nhanh (không cần đăng nhập)'),
+        48,
+        qrY + qrWidth + 24,
+        {
+          width: doc.page.width - 96,
+          align: 'center',
+        },
+      );
     doc.end();
   });
 }

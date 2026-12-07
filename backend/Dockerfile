@@ -14,5 +14,6 @@ COPY pnpm-workspace.yaml package.json ./
 COPY backend/package.json ./backend/
 RUN pnpm install --prod
 COPY --from=builder /app/backend/dist ./backend/dist
+COPY backend/assets ./backend/assets
 EXPOSE 4000
 CMD ["node", "backend/dist/server.js"]
