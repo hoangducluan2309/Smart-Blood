@@ -22,7 +22,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { createNamespaceSocket } from '../lib/socket';
-import type { DispatchItem, UserRole } from '../types/api';
+import type { DispatchItem, EmergencyRequestRecord, UserRole } from '../types/api';
 
 interface NavItem {
   to: string;
@@ -97,11 +97,13 @@ interface RedAlertPayload {
   rhFactor?: string;
   soLuongTui?: number;
   mucDoKhan?: string;
+  createdAt?: string;
 }
 
 interface IncomingDeliveryPayload {
   dispatchId: string;
   destinationHospitalId: string;
+  destinationHospitalName?: string;
   tenBenhVienXuat: string;
   tenBenhVien: string;
   bloodType: string;
@@ -111,10 +113,82 @@ interface IncomingDeliveryPayload {
   bienSoXe: string;
   taiXeHotline: string;
   bags?: string[];
+  totalBags?: number;
+  totalVolumeMl?: number;
+  thoiGianXuatKho?: string;
+  kind?: 'sos' | 'registration' | 'dispatch';
+  emergencyId?: string;
+  maBenhAn?: string;
+  mucDoKhan?: string;
+  actionPath?: string;
 }
 
 interface IncomingDeliveryNotification extends IncomingDeliveryPayload {
   read: boolean;
+}
+
+function buildSosDispatchPath(alert: RedAlertPayload): string {
+  if (!alert.emergencyId) return '/app/hospital';
+  return `/app/hospital?${new URLSearchParams({
+    emergencyId: alert.emergencyId,
+    hospitalId: alert.hospitalId ?? '',
+    bloodType: alert.nhomMauCan ?? '',
+    rhFactor: alert.rhFactor ?? '',
+    units: String(alert.soLuongTui ?? 1),
+  }).toString()}`;
+}
+
+function toSosNotification(alert: RedAlertPayload): IncomingDeliveryNotification {
+  const emergencyId = alert.emergencyId ?? `${Date.now()}`;
+  return {
+    dispatchId: `sos-${emergencyId}`,
+    kind: 'sos',
+    emergencyId,
+    destinationHospitalId: alert.hospitalId ?? '',
+    destinationHospitalName: alert.tenBenhVien ?? 'Bệnh viện',
+    tenBenhVienXuat: 'Báo động đỏ SOS',
+    tenBenhVien: alert.tenBenhVien ?? 'Bệnh viện',
+    bloodType: alert.nhomMauCan ?? '',
+    rhFactor: alert.rhFactor ?? '',
+    units: alert.soLuongTui ?? 1,
+    bienSoXe: alert.mucDoKhan === 'NGUY_CAP' ? 'NGUY CẤP' : 'RẤT KHẨN',
+    taiXeHotline: alert.maBenhAn ?? '',
+    maBenhAn: alert.maBenhAn,
+    mucDoKhan: alert.mucDoKhan,
+    actionPath: buildSosDispatchPath(alert),
+    thoiGianXuatKho: alert.createdAt ?? new Date().toISOString(),
+    read: false,
+  };
+}
+
+function playSosAlertChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [880, 1174.66, 880];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = ctx.currentTime + idx * 0.19;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.17);
+    });
+    setTimeout(() => {
+      void ctx.close().catch(() => undefined);
+    }, 900);
+  } catch {
+    // Trình duyệt chưa có tương tác người dùng để phát âm thanh
+  }
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -142,6 +216,7 @@ function toIncomingDeliveryNotification(dispatch: DispatchItem): IncomingDeliver
 
   return {
     dispatchId: dispatch.id,
+    kind: 'dispatch',
     destinationHospitalId: dispatch.hospitalId,
     tenBenhVienXuat: dispatch.tenBenhVienXuat || 'Kho Trung tâm Hội Chữ Thập Đỏ',
     tenBenhVien: dispatch.tenBenhVien || 'Bệnh viện',
@@ -159,7 +234,8 @@ function toIncomingDeliveryNotification(dispatch: DispatchItem): IncomingDeliver
 export function AppLayout() {
   const { user, logout, hospitalProfile } = useAuth();
   const navigate = useNavigate();
-  const [redAlert, setRedAlert] = useState<RedAlertPayload | null>(null);
+  const [activeSosAlerts, setActiveSosAlerts] = useState<RedAlertPayload[]>([]);
+  const [sosBannerDismissed, setSosBannerDismissed] = useState(false);
   const [incomingDeliveries, setIncomingDeliveries] = useState<IncomingDeliveryNotification[]>([]);
   const [isIncomingDeliveriesOpen, setIsIncomingDeliveriesOpen] = useState(false);
   const [incomingDeliveryError, setIncomingDeliveryError] = useState<string | null>(null);
@@ -167,19 +243,26 @@ export function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const toolbarRefreshHandler = useRef<(() => void) | null>(null);
   const unreadIncomingCount = incomingDeliveries.filter((delivery) => !delivery.read).length;
+  const unreadSosCount = incomingDeliveries.filter(
+    (delivery) => delivery.kind === 'sos' && !delivery.read,
+  ).length;
+  const latestRedAlert = activeSosAlerts[0] ?? null;
+  const showSosHeaderBanner =
+    (user?.vaiTro === 'RED_CROSS_STAFF' || user?.vaiTro === 'ADMIN') &&
+    activeSosAlerts.length > 0 &&
+    !sosBannerDismissed;
 
   const hospitalName =
     hospitalProfile?.tenBenhVien ||
     (user?.hospitalId ? KNOWN_HOSPITALS[user.hospitalId] : null);
-  const redAlertDispatchPath = redAlert?.emergencyId
-    ? `/app/hospital?${new URLSearchParams({
-        emergencyId: redAlert.emergencyId,
-        hospitalId: redAlert.hospitalId ?? '',
-        bloodType: redAlert.nhomMauCan ?? '',
-        rhFactor: redAlert.rhFactor ?? '',
-        units: String(redAlert.soLuongTui ?? 1),
-      }).toString()}`
-    : '/app/hospital';
+  const redAlertDispatchPath = latestRedAlert ? buildSosDispatchPath(latestRedAlert) : '/app/hospital';
+  const sosMarqueeText = activeSosAlerts
+    .map((alert) => {
+      const level = alert.mucDoKhan === 'NGUY_CAP' ? 'NGUY CẤP' : 'RẤT KHẨN';
+      const casePart = alert.maBenhAn ? ` (Mã BA: ${alert.maBenhAn})` : '';
+      return `🚨 BÁO ĐỘNG ĐỎ [${level}]: ${alert.tenBenhVien ?? 'Bệnh viện'} cần gấp ${alert.soLuongTui ?? '?'} túi máu ${alert.nhomMauCan ?? ''}${alert.rhFactor ?? ''}${casePart} — Đề nghị Hội Chữ Thập Đỏ điều phối FEFO ngay!`;
+    })
+    .join('     •     ');
   const setToolbarRefreshHandler = useCallback((handler: (() => void) | null) => {
     toolbarRefreshHandler.current = handler;
     setHasToolbarRefreshHandler(Boolean(handler));
@@ -189,81 +272,183 @@ export function AppLayout() {
     if (!user || user.vaiTro === 'REGISTERED_DONOR') {
       return;
     }
-    const socket = createNamespaceSocket('/emergency');
-    socket.on('emergency:red_alert', (payload: RedAlertPayload) => {
-      setRedAlert(payload);
-    });
 
-    const medicalSocket = createNamespaceSocket('/medical');
-    if (user.vaiTro === 'RED_CROSS_STAFF') {
-      medicalSocket.on(
-        'donor:checkin_submitted',
-        (payload: { checkInId: string; hoTen: string; stt: number; thoiGianCheckIn?: string }) => {
-          setIncomingDeliveries((current) => {
-            const notifId = `reg-${payload.checkInId}`;
-            if (current.some((item) => item.dispatchId === notifId)) return current;
-            return [
-              {
+    const isRedCrossOrAdmin = user.vaiTro === 'RED_CROSS_STAFF' || user.vaiTro === 'ADMIN';
+    const socketsToClose: Array<{ disconnect: () => void }> = [];
+
+    const loadPendingSosAlerts = () => {
+      if (!isRedCrossOrAdmin) return;
+      void apiRequest<EmergencyRequestRecord[]>('/api/v1/hospital/emergency-requests')
+        .then(({ data }) => {
+          const pending = (data ?? [])
+            .filter(
+              (item) =>
+                item.trangThaiXuLy === 'PENDING' &&
+                !/^BA-WS-911$/i.test(item.maBenhAn ?? ''),
+            )
+            .slice(0, 6);
+          const mappedAlerts: RedAlertPayload[] = pending.map((item) => ({
+            emergencyId: item.id,
+            hospitalId: item.hospitalId,
+            tenBenhVien: item.tenBenhVien,
+            maBenhAn: item.maBenhAn,
+            nhomMauCan: item.nhomMauCan,
+            rhFactor: item.rhFactor,
+            soLuongTui: item.soLuongTui,
+            mucDoKhan: item.mucDoKhan,
+            createdAt: item.createdAt,
+          }));
+          setActiveSosAlerts(mappedAlerts);
+          if (mappedAlerts.length > 0) {
+            const sosNotifs = mappedAlerts.map(toSosNotification);
+            setIncomingDeliveries((current) => {
+              const existingById = new Map(current.map((item) => [item.dispatchId, item]));
+              const nonSos = current.filter((item) => item.kind !== 'sos');
+              const hydratedSos = sosNotifs.map((item) => ({
+                ...item,
+                read: existingById.get(item.dispatchId)?.read ?? false,
+              }));
+              return [...hydratedSos, ...nonSos].slice(0, 12);
+            });
+          }
+        })
+        .catch(() => {
+          // ignore transient fetch failure
+        });
+    };
+
+    if (isRedCrossOrAdmin) {
+      loadPendingSosAlerts();
+
+      const emergencySocket = createNamespaceSocket('/emergency');
+      socketsToClose.push(emergencySocket);
+
+      emergencySocket.on('connect', () => {
+        loadPendingSosAlerts();
+      });
+
+      emergencySocket.on('emergency:red_alert', (payload: RedAlertPayload) => {
+        setSosBannerDismissed(false);
+        setActiveSosAlerts((current) => {
+          const exists = payload.emergencyId
+            ? current.some((item) => item.emergencyId === payload.emergencyId)
+            : false;
+          if (exists) return current;
+          return [payload, ...current].slice(0, 6);
+        });
+        const sosNotif = toSosNotification(payload);
+        setIncomingDeliveries((current) => {
+          if (current.some((item) => item.dispatchId === sosNotif.dispatchId)) return current;
+          return [sosNotif, ...current].slice(0, 12);
+        });
+        playSosAlertChime();
+      });
+
+      emergencySocket.on(
+        'emergency:updated',
+        (payload: { emergencyId?: string; trangThaiXuLy?: string }) => {
+          if (!payload?.emergencyId) return;
+          const targetId = payload.emergencyId.toLowerCase();
+          if (payload.trangThaiXuLy && payload.trangThaiXuLy !== 'PENDING') {
+            setActiveSosAlerts((current) =>
+              current.filter((item) => item.emergencyId?.toLowerCase() !== targetId),
+            );
+            setIncomingDeliveries((current) =>
+              current.map((item) =>
+                item.emergencyId?.toLowerCase() === targetId ? { ...item, read: true } : item,
+              ),
+            );
+          }
+        },
+      );
+
+      if (user.vaiTro === 'RED_CROSS_STAFF') {
+        const staffSocket = createNamespaceSocket('/staff');
+        socketsToClose.push(staffSocket);
+
+        staffSocket.on(
+          'donor:checkin_submitted',
+          (payload: { checkInId: string; hoTen: string; stt: number; thoiGianCheckIn?: string }) => {
+            setIncomingDeliveries((current) => {
+              const notifId = `reg-${payload.checkInId}`;
+              if (current.some((item) => item.dispatchId === notifId)) return current;
+              const regNotif: IncomingDeliveryNotification = {
                 dispatchId: notifId,
+                kind: 'registration',
                 destinationHospitalId: '',
                 destinationHospitalName: `Đơn đăng ký mới: ${payload.hoTen} (STT #${payload.stt})`,
+                tenBenhVienXuat: 'Đăng ký hiến máu',
+                tenBenhVien: payload.hoTen,
+                bloodType: '',
+                rhFactor: '',
+                units: 1,
                 bienSoXe: 'Chờ duyệt lịch',
                 taiXeHotline: 'Duyệt đăng ký',
                 totalBags: 1,
                 totalVolumeMl: 0,
                 thoiGianXuatKho: payload.thoiGianCheckIn ?? new Date().toISOString(),
                 read: false,
-              },
-              ...current,
-            ].slice(0, 8);
-          });
-        },
-      );
-
-      void apiRequest<{ id: string; hoTen: string; stt: number; thoiGianCheckIn: string; trangThaiDuyet: string }[]>(
-        '/api/v1/events/approvals',
-        { query: { trangThaiDuyet: 'CHO_DUYET' } },
-      )
-        .then(({ data }) => {
-          const pendingRegs = data
-            .filter((reg) => reg.trangThaiDuyet === 'CHO_DUYET')
-            .slice(0, 5)
-            .map((reg) => ({
-              dispatchId: `reg-${reg.id}`,
-              destinationHospitalId: '',
-              destinationHospitalName: `Đơn chờ duyệt: ${reg.hoTen} (STT #${reg.stt})`,
-              bienSoXe: 'Chờ duyệt lịch',
-              taiXeHotline: 'Duyệt đăng ký',
-              totalBags: 1,
-              totalVolumeMl: 0,
-              thoiGianXuatKho: reg.thoiGianCheckIn,
-              read: false,
-            }));
-
-          if (pendingRegs.length > 0) {
-            setIncomingDeliveries((current) => {
-              const existingIds = new Set(current.map((item) => item.dispatchId));
-              const fresh = pendingRegs.filter((item) => !existingIds.has(item.dispatchId));
-              return [...fresh, ...current].slice(0, 8);
+              };
+              return [regNotif, ...current].slice(0, 12);
             });
-          }
-        })
-        .catch(() => {
-          // ignore if endpoint unavailable
-        });
+          },
+        );
+
+        void apiRequest<
+          { id: string; hoTen: string; stt: number; thoiGianCheckIn: string; trangThaiDuyet: string }[]
+        >('/api/v1/events/approvals', { query: { trangThaiDuyet: 'CHO_DUYET' } })
+          .then(({ data }) => {
+            const pendingRegs: IncomingDeliveryNotification[] = data
+              .filter((reg) => reg.trangThaiDuyet === 'CHO_DUYET')
+              .slice(0, 5)
+              .map((reg) => ({
+                dispatchId: `reg-${reg.id}`,
+                kind: 'registration',
+                destinationHospitalId: '',
+                destinationHospitalName: `Đơn chờ duyệt: ${reg.hoTen} (STT #${reg.stt})`,
+                tenBenhVienXuat: 'Đăng ký hiến máu',
+                tenBenhVien: reg.hoTen,
+                bloodType: '',
+                rhFactor: '',
+                units: 1,
+                bienSoXe: 'Chờ duyệt lịch',
+                taiXeHotline: 'Duyệt đăng ký',
+                totalBags: 1,
+                totalVolumeMl: 0,
+                thoiGianXuatKho: reg.thoiGianCheckIn,
+                read: false,
+              }));
+
+            if (pendingRegs.length > 0) {
+              setIncomingDeliveries((current) => {
+                const existingIds = new Set(current.map((item) => item.dispatchId));
+                const fresh = pendingRegs.filter((item) => !existingIds.has(item.dispatchId));
+                return [...current, ...fresh].slice(0, 12);
+              });
+            }
+          })
+          .catch(() => {
+            // ignore if endpoint unavailable
+          });
+      }
     }
 
     const hospSocket = createNamespaceSocket('/hospital');
+    socketsToClose.push(hospSocket);
     hospSocket.on('hospital:dispatch_created', (payload: IncomingDeliveryPayload) => {
       const isHospitalMatch =
         user.vaiTro === 'HOSPITAL_STAFF' &&
         user.hospitalId?.toLowerCase() === payload.destinationHospitalId?.toLowerCase();
-      const isRedCross = user.vaiTro === 'RED_CROSS_STAFF';
 
-      if (isHospitalMatch || isRedCross) {
+      if (isHospitalMatch || isRedCrossOrAdmin) {
         setIncomingDeliveries((current) => {
           if (current.some((delivery) => delivery.dispatchId === payload.dispatchId)) return current;
-          return [{ ...payload, read: false }, ...current].slice(0, 8);
+          const nextItem: IncomingDeliveryNotification = {
+            ...payload,
+            kind: 'dispatch',
+            read: false,
+          };
+          return [nextItem, ...current].slice(0, 12);
         });
       }
     });
@@ -295,7 +480,7 @@ export function AppLayout() {
               ...dispatch,
               read: existingById.get(dispatch.dispatchId)?.read ?? false,
             }));
-            return [...currentEventsNotInResponse, ...pendingWithReadState].slice(0, 8);
+            return [...currentEventsNotInResponse, ...pendingWithReadState].slice(0, 12);
           });
         })
         .catch((error: unknown) => {
@@ -308,9 +493,9 @@ export function AppLayout() {
     }
 
     return () => {
-      socket.disconnect();
-      medicalSocket.disconnect();
-      hospSocket.disconnect();
+      for (const s of socketsToClose) {
+        s.disconnect();
+      }
     };
   }, [user]);
 
@@ -396,41 +581,67 @@ export function AppLayout() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        {redAlert && (
-          <div className="bg-red-700 text-white px-4 py-2 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5 text-sm font-semibold">
-              <ShieldAlert className="h-5 w-5 shrink-0" />
-              <span>
-                BÁO ĐỘNG ĐỎ CẤP CỨU: Cần {redAlert.soLuongTui ?? '?'} túi nhóm{' '}
-                {redAlert.nhomMauCan}
-                {redAlert.rhFactor} tại {redAlert.tenBenhVien ?? 'bệnh viện'} ({redAlert.mucDoKhan})
-              </span>
+        {showSosHeaderBanner && latestRedAlert && (
+          <header
+            role="alert"
+            aria-live="assertive"
+            className="sticky top-0 z-40 bg-gradient-to-r from-red-800 via-red-700 to-rose-700 text-white px-3 sm:px-4 py-2 flex items-center gap-3 shadow-md border-b border-red-900/40"
+          >
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/30 px-2.5 py-1 text-xs font-extrabold tracking-wide shrink-0">
+              <ShieldAlert className="h-4 w-4 text-amber-300 animate-pulse shrink-0" />
+              <span>BÁO ĐỘNG ĐỎ SOS</span>
+              {activeSosAlerts.length > 1 && (
+                <span className="rounded-full bg-amber-300 text-red-900 px-1.5 py-0.2 text-[10px] font-black">
+                  {activeSosAlerts.length}
+                </span>
+              )}
             </div>
+
+            <div className="sos-marquee-container flex-1 min-w-0 text-sm font-bold">
+              <div className="sos-marquee-track">
+                <span className="pr-16">{sosMarqueeText}</span>
+                <span className="pr-16" aria-hidden="true">
+                  {sosMarqueeText}
+                </span>
+              </div>
+            </div>
+
             <div className="flex items-center gap-2 shrink-0">
               <Link
                 to={redAlertDispatchPath}
-                onClick={() => setRedAlert(null)}
-                className="rounded-md bg-white px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-50"
+                onClick={() => {
+                  const targetId = latestRedAlert.emergencyId?.toLowerCase();
+                  if (targetId) {
+                    setIncomingDeliveries((current) =>
+                      current.map((item) =>
+                        item.emergencyId?.toLowerCase() === targetId
+                          ? { ...item, read: true }
+                          : item,
+                      ),
+                    );
+                  }
+                }}
+                className="rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-red-800 hover:bg-red-50 shadow-xs whitespace-nowrap"
               >
-                {user?.vaiTro === 'ADMIN' || user?.vaiTro === 'RED_CROSS_STAFF'
-                  ? 'Điều phối SOS theo FEFO'
-                  : 'Mở Bệnh viện & Điều phối'}
+                Điều phối SOS theo FEFO
               </Link>
               <button
                 type="button"
-                onClick={() => setRedAlert(null)}
+                onClick={() => setSosBannerDismissed(true)}
                 className="text-xs text-red-100 hover:text-white underline cursor-pointer"
               >
                 Ẩn
               </button>
             </div>
-          </div>
+          </header>
         )}
 
-        {(user?.vaiTro === 'HOSPITAL_STAFF' || user?.vaiTro === 'RED_CROSS_STAFF') && (
+        {(user?.vaiTro === 'HOSPITAL_STAFF' ||
+          user?.vaiTro === 'RED_CROSS_STAFF' ||
+          user?.vaiTro === 'ADMIN') && (
           <div
             className={`fixed right-3 z-50 flex items-center gap-2 md:right-5 ${
-              redAlert ? 'top-12' : 'top-3'
+              showSosHeaderBanner ? 'top-14' : 'top-3'
             }`}
           >
             <div className="flex items-center gap-2">
@@ -452,7 +663,9 @@ export function AppLayout() {
                 >
                   <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                     <h2 className="text-sm font-bold text-slate-900">
-                      {user?.vaiTro === 'RED_CROSS_STAFF' ? 'Thông báo hệ thống' : 'Điều phối máu đến'}
+                      {user?.vaiTro === 'HOSPITAL_STAFF'
+                        ? 'Điều phối máu đến'
+                        : 'Thông báo SOS & Hệ thống'}
                     </h2>
                     <div className="flex items-center gap-2">
                       {incomingDeliveries.length > 0 && (
@@ -481,98 +694,148 @@ export function AppLayout() {
                       </p>
                     ) : incomingDeliveries.length === 0 ? (
                       <p className="px-1 py-3 text-center text-sm text-slate-500">
-                        Chưa có chuyến điều phối mới.
+                        Chưa có thông báo mới.
                       </p>
                     ) : (
-                      incomingDeliveries.map((delivery) => (
-                        <article
-                          key={delivery.dispatchId}
-                          className={`rounded-lg border p-3 transition ${
-                            delivery.read
-                              ? 'border-slate-200 bg-slate-50 opacity-30 grayscale'
-                              : 'border-amber-200 bg-amber-50'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setIncomingDeliveries((current) =>
-                                current.map((item) =>
-                                  item.dispatchId === delivery.dispatchId
-                                    ? { ...item, read: true }
-                                    : item,
-                                ),
-                              )
-                            }
-                            aria-pressed={delivery.read}
-                            className="block w-full text-left"
+                      incomingDeliveries.map((delivery) => {
+                        const isSos = delivery.kind === 'sos' || delivery.dispatchId.startsWith('sos-');
+                        const isReg =
+                          delivery.kind === 'registration' || delivery.dispatchId.startsWith('reg-');
+                        return (
+                          <article
+                            key={delivery.dispatchId}
+                            className={`rounded-lg border p-3 transition ${
+                              delivery.read
+                                ? 'border-slate-200 bg-slate-50 opacity-45 grayscale'
+                                : isSos
+                                  ? 'border-red-300 bg-red-50'
+                                  : 'border-amber-200 bg-amber-50'
+                            }`}
                           >
-                            <span className="block text-xs font-bold text-slate-900">
-                              {delivery.dispatchId.startsWith('reg-')
-                                ? 'Đơn đăng ký hiến máu mới'
-                                : `Chuyến hàng đến ${delivery.tenBenhVien}`}
-                            </span>
-                            <span className="mt-1 block text-xs leading-relaxed text-slate-600">
-                              {delivery.dispatchId.startsWith('reg-') ? (
-                                <>
-                                  {delivery.destinationHospitalName || 'Người hiến mới đăng ký'}
-                                  <br />
-                                  Trạng thái: Chờ duyệt lịch
-                                </>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setIncomingDeliveries((current) =>
+                                  current.map((item) =>
+                                    item.dispatchId === delivery.dispatchId
+                                      ? { ...item, read: true }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              aria-pressed={delivery.read}
+                              className="block w-full text-left"
+                            >
+                              <span
+                                className={`flex items-center gap-1.5 text-xs font-bold ${
+                                  isSos ? 'text-red-800' : 'text-slate-900'
+                                }`}
+                              >
+                                {isSos && <ShieldAlert className="h-3.5 w-3.5 text-red-600 shrink-0" />}
+                                {isSos
+                                  ? `🚨 Lệnh SOS (${delivery.bienSoXe}) — ${delivery.tenBenhVien}`
+                                  : isReg
+                                    ? 'Đơn đăng ký hiến máu mới'
+                                    : `Chuyến hàng đến ${delivery.tenBenhVien}`}
+                              </span>
+                              <span className="mt-1 block text-xs leading-relaxed text-slate-700">
+                                {isSos ? (
+                                  <>
+                                    Cần gấp <strong>{delivery.units} túi</strong> nhóm{' '}
+                                    <strong className="text-red-700">
+                                      {delivery.bloodType}
+                                      {delivery.rhFactor}
+                                    </strong>
+                                    {delivery.maBenhAn ? ` · Mã BA: ${delivery.maBenhAn}` : ''}
+                                  </>
+                                ) : isReg ? (
+                                  <>
+                                    {delivery.destinationHospitalName || 'Người hiến mới đăng ký'}
+                                    <br />
+                                    Trạng thái: Chờ duyệt lịch
+                                  </>
+                                ) : (
+                                  <>
+                                    {delivery.tenBenhVienXuat} → {delivery.tenBenhVien}
+                                    <br />
+                                    {delivery.units} túi nhóm{' '}
+                                    {delivery.bloodGroups || `${delivery.bloodType}${delivery.rhFactor}`}
+                                    {' · '}Xe {delivery.bienSoXe}
+                                  </>
+                                )}
+                              </span>
+                              <span className="mt-1 block text-[10px] text-slate-500">
+                                {delivery.read ? 'Đã xem' : 'Bấm để đánh dấu đã xem'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIncomingDeliveries((current) =>
+                                  current.map((item) =>
+                                    item.dispatchId === delivery.dispatchId
+                                      ? { ...item, read: true }
+                                      : item,
+                                  ),
+                                );
+                                setIsIncomingDeliveriesOpen(false);
+                                navigate(
+                                  isSos
+                                    ? (delivery.actionPath || '/app/hospital')
+                                    : isReg
+                                      ? '/app/approvals'
+                                      : '/app/hospital#dispatch-history-section',
+                                );
+                              }}
+                              className={`mt-2 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-white ${
+                                isSos
+                                  ? 'bg-red-700 hover:bg-red-800'
+                                  : 'bg-rose-600 hover:bg-rose-700'
+                              }`}
+                            >
+                              {isSos ? (
+                                <ShieldAlert className="h-3.5 w-3.5" />
                               ) : (
-                                <>
-                                  {delivery.tenBenhVienXuat} → {delivery.tenBenhVien}
-                                  <br />
-                                  {delivery.units} túi nhóm{' '}
-                                  {delivery.bloodGroups || `${delivery.bloodType}${delivery.rhFactor}`}
-                                  {' · '}Xe {delivery.bienSoXe}
-                                </>
+                                <PackageCheck className="h-3.5 w-3.5" />
                               )}
-                            </span>
-                            <span className="mt-1 block text-[10px] text-slate-500">
-                              {delivery.read ? 'Đã xem' : 'Bấm để đánh dấu đã xem'}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIncomingDeliveries((current) =>
-                                current.map((item) =>
-                                  item.dispatchId === delivery.dispatchId
-                                    ? { ...item, read: true }
-                                    : item,
-                                ),
-                              );
-                              setIsIncomingDeliveriesOpen(false);
-                              navigate(
-                                delivery.dispatchId.startsWith('reg-')
-                                  ? '/app/approvals'
-                                  : '/app/hospital#dispatch-history-section',
-                              );
-                            }}
-                            className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                          >
-                            <PackageCheck className="h-3.5 w-3.5" />
-                            {delivery.dispatchId.startsWith('reg-')
-                              ? 'Mở Duyệt lịch đăng ký'
-                              : 'Mở lịch sử tiếp nhận'}
-                          </button>
-                        </article>
-                      ))
+                              {isSos
+                                ? 'Điều phối SOS theo FEFO'
+                                : isReg
+                                  ? 'Mở Duyệt lịch đăng ký'
+                                  : 'Mở lịch sử tiếp nhận'}
+                            </button>
+                          </article>
+                        );
+                      })
                     )}
                   </div>
                 </section>
               )}
               <button
                 type="button"
-                aria-label={`Thông báo điều phối${unreadIncomingCount ? `, ${unreadIncomingCount} chưa đọc` : ''}`}
+                aria-label={`Thông báo${unreadIncomingCount ? `, ${unreadIncomingCount} chưa đọc` : ''}`}
                 aria-expanded={isIncomingDeliveriesOpen}
                 onClick={() => setIsIncomingDeliveriesOpen((open) => !open)}
-                className="relative flex h-11 w-11 items-center justify-center rounded-full bg-rose-600 text-white shadow-md shadow-rose-200 transition hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-2"
+                className={`relative flex h-11 w-11 items-center justify-center rounded-full text-white shadow-md transition focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-2 ${
+                  unreadSosCount > 0
+                    ? 'bg-red-700 shadow-red-300 hover:bg-red-800'
+                    : 'bg-rose-600 shadow-rose-200 hover:bg-rose-700'
+                }`}
               >
-                <Bell className={`h-5 w-5 ${unreadIncomingCount > 0 ? 'animate-pulse' : ''}`} />
+                {unreadSosCount > 0 && (
+                  <span className="absolute inset-0 rounded-full bg-red-500 opacity-50 animate-ping pointer-events-none" />
+                )}
+                <Bell
+                  className={`relative h-5 w-5 ${
+                    unreadSosCount > 0
+                      ? 'animate-bell-ring'
+                      : unreadIncomingCount > 0
+                        ? 'animate-pulse'
+                        : ''
+                  }`}
+                />
                 {unreadIncomingCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-700 px-1 text-[10px] font-bold text-white">
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 text-red-950 border border-white px-1 text-[10px] font-black shadow-xs">
                     {unreadIncomingCount > 9 ? '9+' : unreadIncomingCount}
                   </span>
                 )}

@@ -39,12 +39,6 @@ const TV2_DISPATCH_IDS = new Set(
     `55555555-5555-5555-5555-555555555${String(index + 501).padStart(3, '0')}`,
   ),
 );
-const TV2_EMERGENCY_CASE_IDS = new Set([
-  'BA-CC-2026-001',
-  'BA-ND-2026-002',
-  'BA-TN-2026-003',
-  'BA-LK-2026-004',
-]);
 const TV2_BLOOD_BAG_CODES = new Set([
   'BAG-2026-000010',
   ...Array.from({ length: 27 }, (_, index) =>
@@ -150,7 +144,7 @@ export function normalizeTv2Emergencies(
   items: EmergencyRequestRecord[],
 ): EmergencyRequestItem[] {
   return items
-    .filter((item) => TV2_EMERGENCY_CASE_IDS.has(item.maBenhAn))
+    .filter((item) => !/^BA-WS-911$/i.test(item.maBenhAn ?? ''))
     .map((item) => ({
       id: item.id,
       hospitalId: item.hospitalId,

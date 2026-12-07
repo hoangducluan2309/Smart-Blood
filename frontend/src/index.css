@@ -49,6 +49,48 @@ button {
   cursor: pointer;
 }
 
+@keyframes sos-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.sos-marquee-container {
+  overflow: hidden;
+  position: relative;
+  mask-image: linear-gradient(to right, transparent, black 24px, black calc(100% - 24px), transparent);
+}
+
+.sos-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  white-space: nowrap;
+  animation: sos-marquee 22s linear infinite;
+}
+
+.sos-marquee-container:hover .sos-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes bell-ring {
+  0%, 100% { transform: rotate(0deg); }
+  10% { transform: rotate(16deg); }
+  20% { transform: rotate(-14deg); }
+  30% { transform: rotate(12deg); }
+  40% { transform: rotate(-10deg); }
+  50% { transform: rotate(6deg); }
+  60% { transform: rotate(0deg); }
+}
+
+.animate-bell-ring {
+  animation: bell-ring 1.6s ease-in-out infinite;
+  transform-origin: top center;
+}
+
 @media print {
   /* In tem nhãn túi máu hoặc phiếu số thứ tự khám */
   body * {

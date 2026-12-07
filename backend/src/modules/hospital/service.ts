@@ -154,7 +154,12 @@ export async function acknowledgeEmergencyAlert(options: {
       });
     }
   }
-  return callAcknowledgeEmergencyRequest(options);
+  const ack = await callAcknowledgeEmergencyRequest(options);
+  domainEvents.emit('emergency:updated', {
+    emergencyId: ack.id,
+    trangThaiXuLy: ack.trangThaiXuLy,
+  });
+  return ack;
 }
 
 async function emitDispatchBatchEvents(options: {
@@ -222,6 +227,13 @@ export async function dispatchBloodBagsFefo(options: {
     taiXeHotline: options.input.taiXeHotline,
     bags: result.bags.map((b) => b.maVachTuiMau),
   });
+
+  if (options.input.emergencyRequestId) {
+    domainEvents.emit('emergency:updated', {
+      emergencyId: options.input.emergencyRequestId,
+      trangThaiXuLy: 'DISPATCHED',
+    });
+  }
 
   return { ...result, tenBenhVien };
 }

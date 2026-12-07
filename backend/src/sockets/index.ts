@@ -338,6 +338,10 @@ function registerOperationsEvents(ns: SocketNamespaces): void {
     });
   });
 
+  domainEvents.on('emergency:updated', (payload) => {
+    ns.emergencyNs.emit('emergency:updated', payload);
+  });
+
   domainEvents.on('inventory:stock_changed', (payload) => {
     ns.inventoryNs.emit('inventory:stock_changed', payload);
   });

@@ -49,6 +49,10 @@ export interface DomainEventMap {
     mucDoKhan: string;
     createdAt: Date;
   };
+  'emergency:updated': {
+    emergencyId: string;
+    trangThaiXuLy: string;
+  };
   'hospital:bag_received': {
     bagId: string;
     maVachTuiMau: string;
