@@ -22,6 +22,7 @@ import { Alert, Badge, BloodGroupPill, Card } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { formatDateTimeVi } from '../lib/formatters';
+import { createNamespaceSocket } from '../lib/socket';
 import type {
   BloodBagLookupDetail,
   BloodType,
@@ -143,6 +144,23 @@ export function BagConfirmPage() {
       void loadLookup(scanCode);
     }
   }, [scanCode, loadLookup]);
+
+  useEffect(() => {
+    const activeCode = (bagDetail?.maVachTuiMau || scanCode).trim();
+    if (!activeCode || !user) return;
+    const hospitalSocket = createNamespaceSocket('/hospital');
+    hospitalSocket.on('hospital:bag_received', (payload?: { maVachTuiMau?: string }) => {
+      if (
+        !payload?.maVachTuiMau ||
+        payload.maVachTuiMau.toLowerCase() === activeCode.toLowerCase()
+      ) {
+        void loadLookup(activeCode);
+      }
+    });
+    return () => {
+      hospitalSocket.disconnect();
+    };
+  }, [bagDetail?.maVachTuiMau, scanCode, user, loadLookup]);
 
   const isBloodMatch =
     !bagDetail?.nhomMau ||

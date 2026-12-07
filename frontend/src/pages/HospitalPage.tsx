@@ -24,7 +24,7 @@ import { useAppLayoutRefreshAction } from '../contexts/AppLayoutOutletContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useCoalescedCallback } from '../hooks/useCoalescedCallback';
 import { apiRequest, ApiClientError } from '../lib/api';
-import { formatDateTimeVi } from '../lib/formatters';
+import { formatDateTimeVi, formatDateVi, formatTimeVi } from '../lib/formatters';
 import { createNamespaceSocket } from '../lib/socket';
 import {
   filterTv2Dispatches,
@@ -308,6 +308,12 @@ export function HospitalPage() {
     }) => {
       coalescedLoadData();
       if (payload?.maVachTuiMau) {
+        if (
+          latestLookupCodeRef.current &&
+          latestLookupCodeRef.current.toLowerCase() === payload.maVachTuiMau.toLowerCase()
+        ) {
+          void lookupBag(payload.maVachTuiMau);
+        }
         setLiveReceiptNotice({
           tenBenhVien: payload.tenBenhVien || 'Bệnh viện',
           maVachTuiMau: payload.maVachTuiMau,
@@ -324,7 +330,7 @@ export function HospitalPage() {
       hospitalSocket.disconnect();
       inventorySocket.disconnect();
     };
-  }, [coalescedLoadData]);
+  }, [coalescedLoadData, lookupBag]);
 
   const addOrMergeCartItem = (
     bloodType: BloodType,
@@ -1235,9 +1241,7 @@ export function HospitalPage() {
                       </div>
                       <div>
                         • <strong>Thời gian xác nhận:</strong>{' '}
-                        {bagDetail.thoiGianTiepNhan
-                          ? new Date(bagDetail.thoiGianTiepNhan).toLocaleString('vi-VN')
-                          : '—'}
+                        {formatDateTimeVi(bagDetail.thoiGianTiepNhan)}
                       </div>
                       <div>
                         • <strong>Người xác nhận:</strong> {bagDetail.receiverEmail || 'Bác sĩ trực viện'}
@@ -1282,8 +1286,8 @@ export function HospitalPage() {
                 <div className="text-[11px] text-emerald-800">
                   Túi <strong>{lastReceipt.maVachTuiMau}</strong> đã giao đến{' '}
                   <strong>{lastReceipt.tenBenhVien}</strong> lúc{' '}
-                  {new Date(lastReceipt.thoiGianTiepNhan).toLocaleTimeString('vi-VN')} ngày{' '}
-                  {new Date(lastReceipt.thoiGianTiepNhan).toLocaleDateString('vi-VN')} bởi{' '}
+                  {formatTimeVi(lastReceipt.thoiGianTiepNhan)} ngày{' '}
+                  {formatDateVi(lastReceipt.thoiGianTiepNhan)} bởi{' '}
                   <strong>{lastReceipt.receiverEmail}</strong>. Hệ thống đã tự động kích hoạt thông báo và gửi thư cảm ơn người hiến máu!
                 </div>
               </div>
@@ -2034,7 +2038,7 @@ export function HospitalPage() {
                         </div>
                         <div className="text-[11px] text-emerald-900 font-semibold flex items-center gap-1">
                           <span>🕒 Tiếp nhận:</span>
-                          <span className="font-mono">{d.thoiGianTiepNhan ? new Date(d.thoiGianTiepNhan).toLocaleString('vi-VN') : '—'}</span>
+                          <span className="font-mono">{formatDateTimeVi(d.thoiGianTiepNhan)}</span>
                         </div>
                         {d.nguoiTiepNhan && (
                           <div className="text-[11px] text-slate-700">
@@ -2060,6 +2064,12 @@ export function HospitalPage() {
                         <div className="text-[11px] text-blue-900">
                           Đã nhận {d.soTuiDaNhan}/{d.soTuiMau} túi vào kho
                         </div>
+                        {d.thoiGianTiepNhan && (
+                          <div className="text-[11px] text-blue-900 font-semibold flex items-center gap-1">
+                            <span>🕒 Gần nhất:</span>
+                            <span className="font-mono">{formatDateTimeVi(d.thoiGianTiepNhan)}</span>
+                          </div>
+                        )}
                         {renderDispatchReceiveActions(d.id)}
                       </div>
                     ) : (
