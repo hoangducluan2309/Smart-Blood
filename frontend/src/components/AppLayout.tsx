@@ -16,7 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../contexts/AuthContext';
@@ -598,7 +598,14 @@ export function AppLayout() {
             </div>
 
             <div className="sos-marquee-container flex-1 min-w-0 text-sm font-bold">
-              <div className="sos-marquee-track">
+              <div
+                className="sos-marquee-track"
+                style={
+                  {
+                    '--sos-marquee-duration': `${Math.max(44, Math.round(sosMarqueeText.length * 0.3))}s`,
+                  } as CSSProperties
+                }
+              >
                 <span className="pr-16">{sosMarqueeText}</span>
                 <span className="pr-16" aria-hidden="true">
                   {sosMarqueeText}

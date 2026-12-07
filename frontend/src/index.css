@@ -69,7 +69,7 @@ button {
   align-items: center;
   width: max-content;
   white-space: nowrap;
-  animation: sos-marquee 22s linear infinite;
+  animation: sos-marquee var(--sos-marquee-duration, 48s) linear infinite;
 }
 
 .sos-marquee-container:hover .sos-marquee-track {
