@@ -199,26 +199,63 @@ export function HospitalPage() {
 
   const loadData = useCallback(async () => {
     setError(null);
-    try {
-      const [dispRes, hospRes, bagsRes, emergRes] = await Promise.all([
-        apiRequest<DispatchItem[]>('/api/v1/hospital/dispatches', { query: { limit: 'all' } }),
-        apiRequest<HospitalItem[]>('/api/v1/hospital/hospitals'),
-        apiRequest<BloodBagLookupDetail[]>('/api/v1/hospital/blood-bags/active'),
-        apiRequest<EmergencyRequestRecord[]>('/api/v1/hospital/emergency-requests'),
-      ]);
-      setDispatches(filterTv2Dispatches(dispRes.data));
-      setEmergencies(
-        (emergRes.data || []).filter((item) => !/^BA-WS-911$/i.test(item.maBenhAn ?? '')),
-      );
-      const scopedHospitals = filterTv2Hospitals(hospRes.data);
-      setHospitals(scopedHospitals);
-      setActiveBags(bagsRes.data || []);
+    const [dispResult, hospResult, bagsResult, emergResult] = await Promise.allSettled([
+      apiRequest<DispatchItem[]>('/api/v1/hospital/dispatches', { query: { limit: 'all' } }),
+      apiRequest<HospitalItem[]>('/api/v1/hospital/hospitals'),
+      apiRequest<BloodBagLookupDetail[]>('/api/v1/hospital/blood-bags/active'),
+      apiRequest<EmergencyRequestRecord[]>('/api/v1/hospital/emergency-requests'),
+    ]);
 
+    const errors: string[] = [];
+
+    if (dispResult.status === 'fulfilled') {
+      setDispatches(filterTv2Dispatches(dispResult.value.data));
+    } else {
+      errors.push(
+        dispResult.reason instanceof ApiClientError
+          ? dispResult.reason.message
+          : 'Không thể tải lịch sử điều phối',
+      );
+    }
+
+    if (hospResult.status === 'fulfilled') {
+      const scopedHospitals = filterTv2Hospitals(hospResult.value.data);
+      setHospitals(scopedHospitals);
       if (scopedHospitals.length > 0) {
         setSelectedHospitalId((prev) => prev || user?.hospitalId || scopedHospitals[0].id);
       }
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Không thể tải dữ liệu bệnh viện');
+    } else {
+      errors.push(
+        hospResult.reason instanceof ApiClientError
+          ? hospResult.reason.message
+          : 'Không thể tải danh sách bệnh viện',
+      );
+    }
+
+    if (bagsResult.status === 'fulfilled') {
+      setActiveBags(bagsResult.value.data || []);
+    } else {
+      errors.push(
+        bagsResult.reason instanceof ApiClientError
+          ? bagsResult.reason.message
+          : 'Không thể tải danh sách túi máu',
+      );
+    }
+
+    if (emergResult.status === 'fulfilled') {
+      setEmergencies(
+        (emergResult.value.data || []).filter((item) => !/^BA-WS-911$/i.test(item.maBenhAn ?? '')),
+      );
+    } else {
+      errors.push(
+        emergResult.reason instanceof ApiClientError
+          ? emergResult.reason.message
+          : 'Không thể tải danh sách lệnh SOS',
+      );
+    }
+
+    if (errors.length > 0) {
+      setError(errors[0]);
     }
   }, [user?.hospitalId]);
 

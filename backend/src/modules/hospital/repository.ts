@@ -1,8 +1,11 @@
 import sql from 'mssql';
 
 import { mainPool, priorityPool } from '../../config/database.js';
+import { AppError } from '../../shared/app-error.js';
+import { memoryStore } from '../../shared/memory-store.js';
 import { buildOffsetClause } from '../../shared/pagination.js';
 import type { BloodType, RhFactor } from '../../types/domain.js';
+import { getEmergencySchemaCapabilities } from './schema-bootstrap.js';
 import type {
   DispatchBloodBagsInput,
   DispatchBloodItemInput,
@@ -66,6 +69,23 @@ export async function callCreateEmergencyRequest(options: {
   return res.recordset[0]!;
 }
 
+interface FallbackEmergencyResponse {
+  phanHoiKhoMau: 'CON_MAU' | 'HET_MAU';
+  ghiChuPhanHoi: string | null;
+  thoiGianPhanHoi: Date;
+  nguoiPhanHoiEmail: string | null;
+}
+
+const FALLBACK_SOS_TTL_SECONDS = 7 * 24 * 3600;
+
+function getFallbackResponse(emergencyId: string): FallbackEmergencyResponse | null {
+  return memoryStore.get<FallbackEmergencyResponse>(`sos:response:${emergencyId.toLowerCase()}`);
+}
+
+function getFallbackEscalatedAt(emergencyId: string): Date | null {
+  return memoryStore.get<Date>(`sos:escalated:${emergencyId.toLowerCase()}`);
+}
+
 export async function findEmergencyAckStatus(emergencyId: string): Promise<{
   id: string;
   hospitalId: string;
@@ -81,8 +101,47 @@ export async function findEmergencyAckStatus(emergencyId: string): Promise<{
   thoiGianBaoLanhDao: Date | null;
   createdAt: Date;
 } | null> {
+  const caps = await getEmergencySchemaCapabilities();
   const req = priorityPool.request();
   req.input('Id', sql.UniqueIdentifier, emergencyId);
+
+  if (caps.hasColumns) {
+    const res = await req.query<{
+      id: string;
+      hospitalId: string;
+      tenBenhVien: string;
+      maBenhAn: string;
+      nhomMauCan: BloodType;
+      rhFactor: RhFactor;
+      soLuongTui: number;
+      mucDoKhan: string;
+      trangThaiXuLy: string;
+      thoiGianXacNhan: Date | null;
+      phanHoiKhoMau: 'CON_MAU' | 'HET_MAU' | null;
+      thoiGianBaoLanhDao: Date | null;
+      createdAt: Date;
+    }>(`
+      SELECT
+        e.id,
+        e.hospitalId,
+        h.tenBenhVien,
+        e.maBenhAn,
+        e.nhomMauCan,
+        e.rhFactor,
+        e.soLuongTui,
+        e.mucDoKhan,
+        e.trangThaiXuLy,
+        e.thoiGianXacNhan,
+        e.phanHoiKhoMau,
+        e.thoiGianBaoLanhDao,
+        e.createdAt
+      FROM dbo.EmergencyRequests e
+      INNER JOIN dbo.Hospitals h ON h.id = e.hospitalId
+      WHERE e.id = @Id;
+    `);
+    return res.recordset[0] ?? null;
+  }
+
   const res = await req.query<{
     id: string;
     hospitalId: string;
@@ -94,8 +153,6 @@ export async function findEmergencyAckStatus(emergencyId: string): Promise<{
     mucDoKhan: string;
     trangThaiXuLy: string;
     thoiGianXacNhan: Date | null;
-    phanHoiKhoMau: 'CON_MAU' | 'HET_MAU' | null;
-    thoiGianBaoLanhDao: Date | null;
     createdAt: Date;
   }>(`
     SELECT
@@ -109,14 +166,19 @@ export async function findEmergencyAckStatus(emergencyId: string): Promise<{
       e.mucDoKhan,
       e.trangThaiXuLy,
       e.thoiGianXacNhan,
-      e.phanHoiKhoMau,
-      e.thoiGianBaoLanhDao,
       e.createdAt
     FROM dbo.EmergencyRequests e
     INNER JOIN dbo.Hospitals h ON h.id = e.hospitalId
     WHERE e.id = @Id;
   `);
-  return res.recordset[0] ?? null;
+  const row = res.recordset[0];
+  if (!row) return null;
+  const fallbackResp = getFallbackResponse(row.id);
+  return {
+    ...row,
+    phanHoiKhoMau: fallbackResp?.phanHoiKhoMau ?? null,
+    thoiGianBaoLanhDao: getFallbackEscalatedAt(row.id),
+  };
 }
 
 export async function callAcknowledgeEmergencyRequest(options: {
@@ -145,50 +207,127 @@ export async function callRespondEmergencyRequest(options: {
   note?: string;
   ip: string | null;
 }) {
-  const req = priorityPool.request();
-  req.input('EmergencyRequestId', sql.UniqueIdentifier, options.emergencyId);
-  req.input('StaffUserId', sql.UniqueIdentifier, options.staffUserId);
-  req.input('PhanHoiKhoMau', sql.VarChar(20), options.stockStatus);
-  req.input('GhiChuPhanHoi', sql.NVarChar(500), options.note ?? null);
-  req.input('DiaChiIP', sql.VarChar(45), options.ip);
+  const caps = await getEmergencySchemaCapabilities();
+  if (caps.hasColumns && caps.hasRespondProc) {
+    const req = priorityPool.request();
+    req.input('EmergencyRequestId', sql.UniqueIdentifier, options.emergencyId);
+    req.input('StaffUserId', sql.UniqueIdentifier, options.staffUserId);
+    req.input('PhanHoiKhoMau', sql.VarChar(20), options.stockStatus);
+    req.input('GhiChuPhanHoi', sql.NVarChar(500), options.note ?? null);
+    req.input('DiaChiIP', sql.VarChar(45), options.ip);
 
-  const res = await req.execute<{
-    id: string;
-    hospitalId: string;
-    tenBenhVien: string;
-    maBenhAn: string;
-    nhomMauCan: BloodType;
-    rhFactor: RhFactor;
-    soLuongTui: number;
-    mucDoKhan: string;
-    trangThaiXuLy: string;
-    thoiGianXacNhan: Date | null;
-    nguoiXacNhanId: string | null;
-    phanHoiKhoMau: 'CON_MAU' | 'HET_MAU';
-    ghiChuPhanHoi: string | null;
-    thoiGianPhanHoi: Date | null;
-    nguoiPhanHoiEmail: string | null;
-    thoiGianBaoLanhDao: Date | null;
-    createdAt: Date;
-  }>('dbo.usp_RespondEmergencyRequest');
-  return res.recordset[0]!;
+    const res = await req.execute<{
+      id: string;
+      hospitalId: string;
+      tenBenhVien: string;
+      maBenhAn: string;
+      nhomMauCan: BloodType;
+      rhFactor: RhFactor;
+      soLuongTui: number;
+      mucDoKhan: string;
+      trangThaiXuLy: string;
+      thoiGianXacNhan: Date | null;
+      nguoiXacNhanId: string | null;
+      phanHoiKhoMau: 'CON_MAU' | 'HET_MAU';
+      ghiChuPhanHoi: string | null;
+      thoiGianPhanHoi: Date | null;
+      nguoiPhanHoiEmail: string | null;
+      thoiGianBaoLanhDao: Date | null;
+      createdAt: Date;
+    }>('dbo.usp_RespondEmergencyRequest');
+    return res.recordset[0]!;
+  }
+
+  // Fallback khi CSDL production chua co quyen chay DDL them cot/SP moi
+  const existing = await findEmergencyAckStatus(options.emergencyId);
+  if (!existing) {
+    throw new AppError({
+      message: 'Không tìm thấy lệnh cấp cứu.',
+      statusCode: 404,
+      code: 'EMERGENCY_REQUEST_NOT_FOUND',
+    });
+  }
+  if (existing.trangThaiXuLy === 'COMPLETED' || existing.trangThaiXuLy === 'CANCELLED') {
+    throw new AppError({
+      message: 'Lệnh SOS đã đóng, không thể gửi phản hồi thêm.',
+      statusCode: 409,
+      code: 'EMERGENCY_REQUEST_CLOSED',
+    });
+  }
+
+  const ack = await callAcknowledgeEmergencyRequest({
+    emergencyId: options.emergencyId,
+    staffUserId: options.staffUserId,
+    ip: options.ip,
+  });
+
+  const userReq = mainPool.request();
+  userReq.input('StaffUserId', sql.UniqueIdentifier, options.staffUserId);
+  const userRes = await userReq.query<{ email: string }>(
+    'SELECT email FROM dbo.Users WHERE id = @StaffUserId;',
+  );
+  const responderEmail = userRes.recordset[0]?.email ?? null;
+  const now = new Date();
+  const cleanNote = options.note?.trim() || null;
+
+  memoryStore.set<FallbackEmergencyResponse>(`sos:response:${existing.id.toLowerCase()}`, {
+    value: {
+      phanHoiKhoMau: options.stockStatus,
+      ghiChuPhanHoi: cleanNote,
+      thoiGianPhanHoi: now,
+      nguoiPhanHoiEmail: responderEmail,
+    },
+    ttlSeconds: FALLBACK_SOS_TTL_SECONDS,
+  });
+
+  return {
+    id: existing.id,
+    hospitalId: existing.hospitalId,
+    tenBenhVien: existing.tenBenhVien,
+    maBenhAn: existing.maBenhAn,
+    nhomMauCan: existing.nhomMauCan,
+    rhFactor: existing.rhFactor,
+    soLuongTui: existing.soLuongTui,
+    mucDoKhan: existing.mucDoKhan,
+    trangThaiXuLy: ack.trangThaiXuLy,
+    thoiGianXacNhan: ack.thoiGianXacNhan,
+    nguoiXacNhanId: ack.nguoiXacNhanId,
+    phanHoiKhoMau: options.stockStatus,
+    ghiChuPhanHoi: cleanNote,
+    thoiGianPhanHoi: now,
+    nguoiPhanHoiEmail: responderEmail,
+    thoiGianBaoLanhDao: existing.thoiGianBaoLanhDao,
+    createdAt: existing.createdAt,
+  };
 }
 
 export async function callMarkEmergencyLeaderEscalated(options: {
   emergencyId: string;
   recipientEmails: string[];
 }): Promise<{ marked: boolean; thoiGianBaoLanhDao: Date | null }> {
-  const req = priorityPool.request();
-  req.input('EmergencyRequestId', sql.UniqueIdentifier, options.emergencyId);
-  req.input('RecipientEmails', sql.NVarChar(500), options.recipientEmails.join(', '));
-  const res = await req.execute<{ marked: boolean; thoiGianBaoLanhDao: Date | null }>(
-    'dbo.usp_MarkEmergencyLeaderEscalated',
-  );
-  const row = res.recordset[0];
-  return {
-    marked: Boolean(row?.marked),
-    thoiGianBaoLanhDao: row?.thoiGianBaoLanhDao ?? null,
-  };
+  const caps = await getEmergencySchemaCapabilities();
+  if (caps.hasColumns && caps.hasEscalateProc) {
+    const req = priorityPool.request();
+    req.input('EmergencyRequestId', sql.UniqueIdentifier, options.emergencyId);
+    req.input('RecipientEmails', sql.NVarChar(500), options.recipientEmails.join(', '));
+    const res = await req.execute<{ marked: boolean; thoiGianBaoLanhDao: Date | null }>(
+      'dbo.usp_MarkEmergencyLeaderEscalated',
+    );
+    const row = res.recordset[0];
+    return {
+      marked: Boolean(row?.marked),
+      thoiGianBaoLanhDao: row?.thoiGianBaoLanhDao ?? null,
+    };
+  }
+
+  const key = `sos:escalated:${options.emergencyId.toLowerCase()}`;
+  const existing = memoryStore.get<Date>(key);
+  if (existing) {
+    return { marked: false, thoiGianBaoLanhDao: existing };
+  }
+  const now = new Date();
+  memoryStore.set<Date>(key, { value: now, ttlSeconds: FALLBACK_SOS_TTL_SECONDS });
+  return { marked: true, thoiGianBaoLanhDao: now };
 }
 
 export async function callDispatchBloodBagsFefo(options: {
@@ -343,9 +482,64 @@ export async function callHospitalReceiveBloodBag(options: {
 }
 
 export async function queryEmergencyRequests(hospitalId: string | null) {
+  const caps = await getEmergencySchemaCapabilities();
   const req = mainPool.request();
   req.input('HospitalId', sql.UniqueIdentifier, hospitalId);
-  const res = await req.query(`
+
+  if (caps.hasColumns) {
+    const res = await req.query(`
+      SELECT
+        e.id,
+        e.hospitalId,
+        h.tenBenhVien,
+        e.maBenhAn,
+        e.nhomMauCan,
+        e.rhFactor,
+        e.soLuongTui,
+        e.mucDoKhan,
+        e.trangThaiXuLy,
+        e.thoiGianXacNhan,
+        e.phanHoiKhoMau,
+        e.ghiChuPhanHoi,
+        e.thoiGianPhanHoi,
+        respUser.email AS nguoiPhanHoiEmail,
+        e.thoiGianBaoLanhDao,
+        e.createdAt
+      FROM dbo.EmergencyRequests e
+      INNER JOIN dbo.Hospitals h ON h.id = e.hospitalId
+      LEFT JOIN dbo.Users respUser ON respUser.id = e.nguoiPhanHoiId
+      WHERE (
+        @HospitalId IS NULL
+        OR e.hospitalId = @HospitalId
+        OR (
+          @HospitalId IN (
+            '11111111-1111-1111-1111-111111111101',
+            '11111111-1111-1111-1111-111111111102'
+          )
+          AND e.hospitalId IN (
+            '11111111-1111-1111-1111-111111111101',
+            '11111111-1111-1111-1111-111111111102'
+          )
+        )
+      )
+      ORDER BY e.createdAt DESC;
+    `);
+    return res.recordset;
+  }
+
+  const res = await req.query<{
+    id: string;
+    hospitalId: string;
+    tenBenhVien: string;
+    maBenhAn: string;
+    nhomMauCan: BloodType;
+    rhFactor: RhFactor;
+    soLuongTui: number;
+    mucDoKhan: string;
+    trangThaiXuLy: string;
+    thoiGianXacNhan: Date | null;
+    createdAt: Date;
+  }>(`
     SELECT
       e.id,
       e.hospitalId,
@@ -357,15 +551,9 @@ export async function queryEmergencyRequests(hospitalId: string | null) {
       e.mucDoKhan,
       e.trangThaiXuLy,
       e.thoiGianXacNhan,
-      e.phanHoiKhoMau,
-      e.ghiChuPhanHoi,
-      e.thoiGianPhanHoi,
-      respUser.email AS nguoiPhanHoiEmail,
-      e.thoiGianBaoLanhDao,
       e.createdAt
     FROM dbo.EmergencyRequests e
     INNER JOIN dbo.Hospitals h ON h.id = e.hospitalId
-    LEFT JOIN dbo.Users respUser ON respUser.id = e.nguoiPhanHoiId
     WHERE (
       @HospitalId IS NULL
       OR e.hospitalId = @HospitalId
@@ -382,7 +570,22 @@ export async function queryEmergencyRequests(hospitalId: string | null) {
     )
     ORDER BY e.createdAt DESC;
   `);
-  return res.recordset;
+
+  return res.recordset.map((row) => {
+    const fallbackResp = getFallbackResponse(row.id);
+    return {
+      ...row,
+      phanHoiKhoMau:
+        fallbackResp?.phanHoiKhoMau ??
+        (row.trangThaiXuLy === 'DISPATCHED' || row.trangThaiXuLy === 'COMPLETED'
+          ? 'CON_MAU'
+          : null),
+      ghiChuPhanHoi: fallbackResp?.ghiChuPhanHoi ?? null,
+      thoiGianPhanHoi: fallbackResp?.thoiGianPhanHoi ?? null,
+      nguoiPhanHoiEmail: fallbackResp?.nguoiPhanHoiEmail ?? null,
+      thoiGianBaoLanhDao: getFallbackEscalatedAt(row.id),
+    };
+  });
 }
 
 export async function queryDispatches(options: {
