@@ -643,6 +643,9 @@ export function HospitalPage() {
 
   const handleVerifyReceive = async (e: FormEvent) => {
     e.preventDefault();
+    if (bagDetail && bagDetail.trangThai !== 'IN_TRANSIT') {
+      return;
+    }
     setError(null);
     setNotice(null);
     setIsSubmittingReceive(true);
@@ -824,6 +827,8 @@ export function HospitalPage() {
   const isBloodMatch =
     !bagDetail ||
     (xacNhanNhomMau === bagDetail.nhomMau && xacNhanRh === bagDetail.rhFactor);
+  const isBagAlreadyReceived = bagDetail?.trangThai === 'HOSPITAL_RECEIVED';
+  const isBagNotReceivable = Boolean(bagDetail) && bagDetail.trangThai !== 'IN_TRANSIT';
 
   const currentHospitalName =
     hospitalProfile?.tenBenhVien ||
@@ -1093,140 +1098,185 @@ export function HospitalPage() {
               </div>
             </div>
 
-            {/* Destination Hospital */}
-            <div>
-              <label className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                <Building2 className="h-4 w-4 text-emerald-600" />
-                Bệnh viện tiếp nhận túi máu *
-              </label>
-              {user?.hospitalId ? (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">
-                  {hospitals.find((h) => h.id === user.hospitalId)?.tenBenhVien ||
-                    'Bệnh viện của tài khoản đang đăng nhập'}
+            {isBagAlreadyReceived && bagDetail ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 space-y-2.5 text-xs text-emerald-900">
+                <div className="flex items-center gap-2 text-sm font-bold text-emerald-800">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                  Túi máu này đã được xác nhận sàng lọc &amp; nhập kho bệnh viện
                 </div>
-              ) : (
-                <select
-                  value={selectedHospitalId}
-                  onChange={(e) => setSelectedHospitalId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-medium focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                  required
+                <p className="leading-relaxed text-emerald-900/90">
+                  Túi <strong className="font-mono">{bagDetail.maVachTuiMau}</strong> đã hoàn tất
+                  bàn giao tại{' '}
+                  <strong>
+                    {bagDetail.receivedHospitalName ||
+                      bagDetail.destinationHospitalName ||
+                      'Bệnh viện tiếp nhận'}
+                  </strong>
+                  . Không thể xác nhận nhập kho lại lần thứ hai.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReceiveBagCode('');
+                    setBagDetail(null);
+                    setLastReceipt(null);
+                    setError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
                 >
-                  {hospitals.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.tenBenhVien} ({h.diaChi})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {/* Temperature & Confirmation Details */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                  <Thermometer className="h-4 w-4 text-blue-500" />
-                  Nhiệt độ bảo quản (°C) *
-                </label>
-                <input
-                  type="number"
-                  step="0.1"
-                  required
-                  value={tempRecorded}
-                  onChange={(e) => setTempRecorded(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800"
-                />
+                  <QrCode className="h-3.5 w-3.5" />
+                  Quét / Tra cứu túi máu khác
+                </button>
               </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                  <UserCheck className="h-4 w-4 text-emerald-600" />
-                  Người xác nhận
-                </label>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 truncate">
-                  {user?.email}
+            ) : isBagNotReceivable && bagDetail ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2 text-xs text-amber-900">
+                <div className="flex items-center gap-2 text-sm font-bold text-amber-900">
+                  <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
+                  Túi máu chưa ở trạng thái Đang vận chuyển ({bagDetail.trangThai})
                 </div>
+                <p className="leading-relaxed">
+                  Chỉ có thể xác nhận nhập kho đối với túi máu đang được Hội Chữ thập đỏ xuất xe
+                  115 chuyển tới bệnh viện (<strong>IN_TRANSIT</strong>).
+                </p>
               </div>
-            </div>
-
-            {/* Blood Type Verification by Hospital Staff */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <Droplets className="h-4 w-4 text-rose-600" />
-                  Xác nhận nhóm máu đối chứng tại Bệnh viện *
-                </label>
-                <span className="text-[10px] text-slate-500 font-medium">Bắt buộc theo TT 26/2013</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
+            ) : (
+              <>
+                {/* Destination Hospital */}
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-600 mb-1 block">
-                    Nhóm máu đối chứng
+                  <label className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                    <Building2 className="h-4 w-4 text-emerald-600" />
+                    Bệnh viện tiếp nhận túi máu *
                   </label>
-                  <select
-                    value={xacNhanNhomMau}
-                    onChange={(e) => setXacNhanNhomMau(e.target.value as BloodType)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-bold"
-                  >
-                    <option value="O">Nhóm O</option>
-                    <option value="A">Nhóm A</option>
-                    <option value="B">Nhóm B</option>
-                    <option value="AB">Nhóm AB</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 mb-1 block">
-                    Yếu tố Rh đối chứng
-                  </label>
-                  <select
-                    value={xacNhanRh}
-                    onChange={(e) => setXacNhanRh(e.target.value as RhFactor)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-bold"
-                  >
-                    <option value="+">Rh+ (Dương tính)</option>
-                    <option value="-">Rh- (Âm tính - Hiếm)</option>
-                  </select>
-                </div>
-              </div>
-
-              {bagDetail && (
-                <div
-                  className={`rounded-lg px-3 py-2 text-xs font-semibold flex items-center gap-2 ${
-                    isBloodMatch
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                      : 'bg-rose-100 text-rose-800 border border-rose-300'
-                  }`}
-                >
-                  {isBloodMatch ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>
-                        ✓ Nhóm máu đối chứng ({xacNhanNhomMau}{xacNhanRh}) khớp 100% với nhãn túi máu ({bagDetail.nhomMau}{bagDetail.rhFactor}). Đạt yêu cầu tiếp nhận.
-                      </span>
-                    </>
+                  {user?.hospitalId ? (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">
+                      {hospitals.find((h) => h.id === user.hospitalId)?.tenBenhVien ||
+                        'Bệnh viện của tài khoản đang đăng nhập'}
+                    </div>
                   ) : (
-                    <>
-                      <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
-                      <span>
-                        ❌ CẢNH BÁO: Nhóm máu đối chứng ({xacNhanNhomMau}{xacNhanRh}) KHÁC với hồ sơ túi máu ({bagDetail.nhomMau}{bagDetail.rhFactor})! Không được phép nhập kho!
-                      </span>
-                    </>
+                    <select
+                      value={selectedHospitalId}
+                      onChange={(e) => setSelectedHospitalId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-medium focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                      required
+                    >
+                      {hospitals.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.tenBenhVien} ({h.diaChi})
+                        </option>
+                      ))}
+                    </select>
                   )}
                 </div>
-              )}
-            </div>
 
-            <button
-              type="submit"
-              disabled={isSubmittingReceive || !receiveBagCode.trim() || !isBloodMatch}
-              className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              <CheckCircle2 className="h-5 w-5" />
-              {isSubmittingReceive
-                ? 'Đang xác nhận...'
-                : 'Xác nhận kết quả sàng lọc & Nhập vào kho máu viện'}
-            </button>
+                {/* Temperature & Confirmation Details */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                      <Thermometer className="h-4 w-4 text-blue-500" />
+                      Nhiệt độ bảo quản (°C) *
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      required
+                      value={tempRecorded}
+                      onChange={(e) => setTempRecorded(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                      <UserCheck className="h-4 w-4 text-emerald-600" />
+                      Người xác nhận
+                    </label>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 truncate">
+                      {user?.email}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Blood Type Verification by Hospital Staff */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Droplets className="h-4 w-4 text-rose-600" />
+                      Xác nhận nhóm máu đối chứng tại Bệnh viện *
+                    </label>
+                    <span className="text-[10px] text-slate-500 font-medium">Bắt buộc theo TT 26/2013</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">
+                        Nhóm máu đối chứng
+                      </label>
+                      <select
+                        value={xacNhanNhomMau}
+                        onChange={(e) => setXacNhanNhomMau(e.target.value as BloodType)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-bold"
+                      >
+                        <option value="O">Nhóm O</option>
+                        <option value="A">Nhóm A</option>
+                        <option value="B">Nhóm B</option>
+                        <option value="AB">Nhóm AB</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">
+                        Yếu tố Rh đối chứng
+                      </label>
+                      <select
+                        value={xacNhanRh}
+                        onChange={(e) => setXacNhanRh(e.target.value as RhFactor)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-bold"
+                      >
+                        <option value="+">Rh+ (Dương tính)</option>
+                        <option value="-">Rh- (Âm tính - Hiếm)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {bagDetail && (
+                    <div
+                      className={`rounded-lg px-3 py-2 text-xs font-semibold flex items-center gap-2 ${
+                        isBloodMatch
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                          : 'bg-rose-100 text-rose-800 border border-rose-300'
+                      }`}
+                    >
+                      {isBloodMatch ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                          <span>
+                            ✓ Nhóm máu đối chứng ({xacNhanNhomMau}{xacNhanRh}) khớp 100% với nhãn túi máu ({bagDetail.nhomMau}{bagDetail.rhFactor}). Đạt yêu cầu tiếp nhận.
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                          <span>
+                            ❌ CẢNH BÁO: Nhóm máu đối chứng ({xacNhanNhomMau}{xacNhanRh}) KHÁC với hồ sơ túi máu ({bagDetail.nhomMau}{bagDetail.rhFactor})! Không được phép nhập kho!
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingReceive || !receiveBagCode.trim() || !isBloodMatch}
+                  className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="h-5 w-5" />
+                  {isSubmittingReceive
+                    ? 'Đang xác nhận...'
+                    : 'Xác nhận kết quả sàng lọc & Nhập vào kho máu viện'}
+                </button>
+              </>
+            )}
           </form>
 
           {/* Right Preview & Live Status */}
@@ -1306,9 +1356,15 @@ export function HospitalPage() {
                         • Vận chuyển: Xe 115 ({bagDetail.bienSoXe}) • Tài xế: {bagDetail.taiXeHotline}
                       </p>
                     )}
-                    <p className="text-amber-700 font-medium">
-                      → Nhấn "Xác nhận túi máu đã đến Bệnh viện" để hoàn tất nhận túi máu.
-                    </p>
+                    {bagDetail.trangThai === 'IN_TRANSIT' ? (
+                      <p className="text-amber-700 font-medium">
+                        → Nhấn "Xác nhận kết quả sàng lọc &amp; Nhập vào kho máu viện" để hoàn tất tiếp nhận.
+                      </p>
+                    ) : (
+                      <p className="text-slate-500 font-medium">
+                        • Túi máu hiện đang ở trạng thái <strong>{bagDetail.trangThai}</strong>, chưa trên xe vận chuyển tới bệnh viện.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
