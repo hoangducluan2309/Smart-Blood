@@ -12,12 +12,14 @@ import {
   emergencyAlertSchema,
   emergencyIdParamSchema,
   listDispatchesQuerySchema,
+  respondEmergencySchema,
   updateDispatchSchema,
   verifyAndReceiveSchema,
   type DispatchBloodBagsInput,
   type DispatchSingleBloodBagInput,
   type EmergencyAlertInput,
   type ListDispatchesQuery,
+  type RespondEmergencyInput,
   type UpdateDispatchInput,
   type VerifyAndReceiveInput,
 } from './schemas.js';
@@ -32,6 +34,7 @@ import {
   listAllHospitals,
   listDispatchesForUser,
   listEmergencyRequestsForUser,
+  respondEmergencyRequest,
   triggerEmergencyAlert,
   updateBloodDispatch,
   verifyAndReceiveBloodBag,
@@ -62,6 +65,31 @@ emergencyRouter.post(
       ip: req.ip ?? null,
     });
     sendSuccess({ res, data, message: 'Đã xác nhận tiếp nhận lệnh cấp cứu' });
+  }),
+);
+
+emergencyRouter.post(
+  '/:id/respond',
+  verifyJwt,
+  requireRole('RED_CROSS_STAFF', 'ADMIN'),
+  validateParams(emergencyIdParamSchema),
+  validateBody(respondEmergencySchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as RespondEmergencyInput;
+    const data = await respondEmergencyRequest({
+      emergencyId: String(req.params.id),
+      staffUserId: req.user!.userId,
+      input,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({
+      res,
+      data,
+      message:
+        input.stockStatus === 'CON_MAU'
+          ? 'Đã phản hồi CÒN MÁU về cho bệnh viện'
+          : 'Đã phản hồi HẾT MÁU về cho bệnh viện',
+    });
   }),
 );
 
@@ -116,6 +144,31 @@ hospitalRouter.post(
       ip: req.ip ?? null,
     });
     sendSuccess({ res, data, message: 'Đã xác nhận tiếp nhận lệnh cấp cứu' });
+  }),
+);
+
+hospitalRouter.post(
+  '/emergency/:id/respond',
+  verifyJwt,
+  requireRole('RED_CROSS_STAFF', 'ADMIN'),
+  validateParams(emergencyIdParamSchema),
+  validateBody(respondEmergencySchema),
+  asyncHandler(async (req, res) => {
+    const input = req.body as RespondEmergencyInput;
+    const data = await respondEmergencyRequest({
+      emergencyId: String(req.params.id),
+      staffUserId: req.user!.userId,
+      input,
+      ip: req.ip ?? null,
+    });
+    sendSuccess({
+      res,
+      data,
+      message:
+        input.stockStatus === 'CON_MAU'
+          ? 'Đã phản hồi CÒN MÁU về cho bệnh viện'
+          : 'Đã phản hồi HẾT MÁU về cho bệnh viện',
+    });
   }),
 );
 

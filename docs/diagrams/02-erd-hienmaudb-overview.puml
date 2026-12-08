@@ -1,0 +1,184 @@
+@startuml
+skinparam dpi 180
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 11
+skinparam nodesep 52
+skinparam ranksep 46
+skinparam roundcorner 5
+hide circle
+
+skinparam entity {
+  BackgroundColor #FFFFFF
+  BorderColor #103E8A
+  FontColor #0F172A
+  AttributeFontSize 10
+}
+
+skinparam arrow {
+  Color #334155
+  FontColor #0F172A
+  FontSize 10
+}
+
+' Hàng 1: Bệnh viện - Tài khoản - Người hiến - Két máu hiếm
+entity "1. Hospitals" as Hospitals #F0FDFA {
+  * **id** <<PK>>
+  --
+  tenBenhVien, diaChi
+  hotlineCapCuu, lat/lng
+  trangThaiHopTac
+}
+
+entity "2. Users" as Users #EFF6FF {
+  * **id** <<PK>>
+  --
+  email <<UQ>>, matKhauHash
+  vaiTro, laNguoiPheDuyet
+  hospitalId <<FK>>, trangThai
+}
+
+entity "3. Donors" as Donors #FEF2F2 {
+  * **id** <<PK>>
+  --
+  cccd <<UQ>>, hoTen, ngaySinh
+  soDienThoai, diaChi (NULL/Rh-)
+  nhomMau, rhFactor, laHiem
+  avatarUrl, userId <<FK>>
+}
+
+entity "4. RareBloodVault" as RareBloodVault #FAF5FF {
+  * **id** <<PK>>
+  --
+  donorId <<FK,UQ>>, nhomMauHiem
+  keyVersion, encPhone/iv/tag
+  encAddress/iv/tag
+}
+
+' Hàng 2: Sự kiện - CheckIn - Khám LS - Yêu cầu mở két
+entity "6. DonationEvents" as Events #FFF7ED {
+  * **id** <<PK>>
+  --
+  maSuKien <<UQ>>, tenSuKien
+  diaDiem, ngayToChuc
+  chiTieu, thucTe, trangThai
+}
+
+entity "7. DonorCheckIns" as CheckIns #FEF2F2 {
+  * **id** <<PK>>
+  --
+  clientRequestId <<UQ>>
+  eventId <<FK>>, donorId <<FK>>
+  stt, trackingToken, buocHienTai
+  trangThaiDuyet, nguoiDuyet
+}
+
+entity "8. ClinicalExams" as Clinical #F0F9FF {
+  * **id** <<PK>>
+  --
+  checkInId <<FK,UQ>>, bacSiId <<FK>>
+  huyetAp, nhipTim, canNang
+  theTichDuocPhep, ketLuan
+}
+
+entity "5. VaultUnlockRequests" as VaultUnlock #FAF5FF {
+  * **id** <<PK>>
+  --
+  requesterId <<FK>>, approverId <<FK>>
+  donorId <<FK>>, maBenhAn
+  nguoiMoHoTen, nguoiMoId, lyDoMo
+  trangThai, expiresAt (15p)
+}
+
+' Hàng 3: SOS - Túi máu - XN nhanh - Điều phối - Audit
+entity "12. EmergencyRequests" as Emergency #FEF2F2 {
+  * **id** <<PK>>
+  --
+  hospitalId <<FK>>, bacSiId <<FK>>
+  maBenhAn, nhomMauCan, rh
+  soLuongTui, mucDoKhan
+  trangThaiXuLy, nguoiXacNhanId
+}
+
+entity "10. BloodBags" as BloodBags #F0FDF4 {
+  * **id** <<PK>>
+  --
+  maVachTuiMau <<UQ>>
+  checkInId <<FK,UQ>>
+  nhomMau, rh, theTich, hetHan
+  trangThai, ketQuaSangLoc
+  destinationHospitalId <<FK>>
+}
+
+entity "9. ScreeningTests" as Screening #F0F9FF {
+  * **id** <<PK>>
+  --
+  checkInId <<FK,UQ>>, ktvId <<FK>>
+  hemoglobin, hbsag/hcv/hiv
+  nhomMauSoBo, rhSoBo, ketLuan
+}
+
+entity "11. DonationHistory" as History #F0FDF4 {
+  * **id** <<PK>>
+  --
+  checkInId <<FK,UQ>>
+  donorId <<FK>>, bloodBagId <<FK>>
+  ngayHien, theTich, trangThai
+}
+
+entity "13. HospitalDispatches" as Dispatches #F0FDFA {
+  * **id** <<PK>>
+  --
+  hospitalId <<FK>>, emergencyId <<FK>>
+  noiNhanTuiMau, bienSoXe, hotline
+  trangThaiGiao (3 trạng thái)
+  dispatchedBy <<FK>>
+}
+
+entity "14. HospitalDispatchBags" as DispatchBags #F0FDFA {
+  * **id** <<PK>>
+  --
+  dispatchId <<FK>>, bagId <<FK>>
+  thoiGianTiepNhan (UTC)
+  nhanVienNhanId <<FK>>, nhietDo
+}
+
+entity "15. AuditLogs" as AuditLogs #F8FAFC {
+  * **id** <<PK>>
+  --
+  userId <<FK>>, hanhDong
+  chiTiet, diaChiIP, thoiGianTao
+  hashTruoc, hash (SHA-256)
+}
+
+' Định vị 4 cột gọn ngang (16:10 landscape)
+Hospitals -right-o{ Users : "1..N"
+Users |o-right-o| Donors : "0..1"
+Donors ||-right-o| RareBloodVault : "1..1"
+
+Hospitals -[hidden]down- Events
+Users -[hidden]down- CheckIns
+Donors -[hidden]down- Clinical
+RareBloodVault -[hidden]down- VaultUnlock
+
+Events ||-right-o{ CheckIns : "1..N"
+Donors ||-down-o{ CheckIns : "1..N"
+CheckIns ||-right-o| Clinical : "1..1"
+Donors ||-down-o{ VaultUnlock : "mở két"
+Users ||-down-o{ VaultUnlock : "req/app"
+
+Events -[hidden]down- Emergency
+CheckIns ||-down-o| BloodBags : "1..1"
+Clinical -[hidden]down- Screening
+VaultUnlock -[hidden]down- AuditLogs
+
+CheckIns ||-down-o| Screening : "1..1"
+BloodBags ||-right-o| History : "1..1"
+Hospitals ||-down-o{ Emergency : "SOS"
+Emergency |o-right-o{ Dispatches : "FEFO"
+Dispatches ||-right-|{ DispatchBags : "1..N"
+BloodBags ||-down-o{ DispatchBags : "bagId"
+Users |o-down-o{ AuditLogs : "audit"
+@enduml

@@ -186,6 +186,106 @@ describe('e2e: socket.io handshakes, privacy filter & red alert latency', () => 
     await emergencyWs.close();
   });
 
+  it('should deliver Red Cross CON_MAU / HET_MAU SOS responses realtime to hospital socket and persist in DB', async () => {
+    const hospitalWs = await connectSocketNamespace({
+      baseUrl,
+      namespace: '/hospital',
+      auth: { token: doctorToken },
+    });
+
+    const alertRes = await apiRequest<{ emergency: { id: string; hospitalId: string } }>(baseUrl, {
+      method: 'POST',
+      path: '/api/v1/hospital/emergency-alert',
+      token: doctorToken,
+      body: {
+        bloodType: 'O',
+        rhFactor: '-',
+        unitsNeeded: 2,
+        urgencyLevel: 'NGUY_CAP',
+        patientCaseId: 'BA-WS-911',
+      },
+    });
+    assert.equal(alertRes.status, 201, JSON.stringify(alertRes.body));
+    const emergencyId = alertRes.body.data!.emergency.id;
+
+    // Hospital staff cannot respond on behalf of Red Cross
+    const forbiddenResp = await apiRequest(baseUrl, {
+      method: 'POST',
+      path: `/api/v1/hospital/emergency/${emergencyId}/respond`,
+      token: doctorToken,
+      body: { stockStatus: 'HET_MAU' },
+    });
+    assert.equal(forbiddenResp.status, 403);
+
+    // 1. Red Cross responds HET_MAU
+    const hetMauEventPromise = hospitalWs.waitForEvent('emergency:updated', 2000);
+    hetMauEventPromise.catch(() => undefined);
+    const hetMauRes = await apiRequest<{
+      id: string;
+      trangThaiXuLy: string;
+      phanHoiKhoMau: string;
+      ghiChuPhanHoi: string | null;
+    }>(baseUrl, {
+      method: 'POST',
+      path: `/api/v1/hospital/emergency/${emergencyId}/respond`,
+      token: staffToken,
+      body: {
+        stockStatus: 'HET_MAU',
+        note: 'Kho trung tâm tạm hết O-, đề nghị mở Két máu hiếm',
+      },
+    });
+    assert.equal(hetMauRes.status, 200, JSON.stringify(hetMauRes.body));
+    assert.equal(hetMauRes.body.data!.trangThaiXuLy, 'ACKNOWLEDGED');
+    assert.equal(hetMauRes.body.data!.phanHoiKhoMau, 'HET_MAU');
+
+    const hetMauFrame = await hetMauEventPromise;
+    assert.equal(hetMauFrame.payload.emergencyId, emergencyId);
+    assert.equal(hetMauFrame.payload.phanHoiKhoMau, 'HET_MAU');
+    assert.equal(
+      hetMauFrame.payload.ghiChuPhanHoi,
+      'Kho trung tâm tạm hết O-, đề nghị mở Két máu hiếm',
+    );
+
+    // 2. Red Cross updates to CON_MAU
+    const conMauEventPromise = hospitalWs.waitForEvent('emergency:updated', 2000);
+    conMauEventPromise.catch(() => undefined);
+    const conMauRes = await apiRequest<{
+      id: string;
+      phanHoiKhoMau: string;
+      ghiChuPhanHoi: string | null;
+    }>(baseUrl, {
+      method: 'POST',
+      path: `/api/v1/hospital/emergency/${emergencyId}/respond`,
+      token: staffToken,
+      body: {
+        stockStatus: 'CON_MAU',
+        note: 'Đã bổ sung 2 túi O-, đang chuẩn bị xe 115',
+      },
+    });
+    assert.equal(conMauRes.status, 200, JSON.stringify(conMauRes.body));
+    assert.equal(conMauRes.body.data!.phanHoiKhoMau, 'CON_MAU');
+
+    const conMauFrame = await conMauEventPromise;
+    assert.equal(conMauFrame.payload.emergencyId, emergencyId);
+    assert.equal(conMauFrame.payload.phanHoiKhoMau, 'CON_MAU');
+
+    // 3. Hospital fetches persisted list and sees CON_MAU + note
+    const listRes = await apiRequest<
+      Array<{ id: string; phanHoiKhoMau?: string | null; ghiChuPhanHoi?: string | null }>
+    >(baseUrl, {
+      method: 'GET',
+      path: '/api/v1/hospital/emergency-requests',
+      token: doctorToken,
+    });
+    assert.equal(listRes.status, 200);
+    const persisted = listRes.body.data!.find((item) => item.id === emergencyId);
+    assert.ok(persisted);
+    assert.equal(persisted!.phanHoiKhoMau, 'CON_MAU');
+    assert.equal(persisted!.ghiChuPhanHoi, 'Đã bổ sung 2 túi O-, đang chuẩn bị xe 115');
+
+    await hospitalWs.close();
+  });
+
   it('should stream approval and all medical desk steps continuously to authenticated donor portal socket', async () => {
     await assert.rejects(() =>
       connectSocketNamespace({ baseUrl, namespace: '/donor', auth: { token: doctorToken } }),

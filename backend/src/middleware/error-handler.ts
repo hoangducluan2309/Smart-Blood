@@ -44,6 +44,8 @@ const SP_ERROR_MAP: Readonly<Record<number, { statusCode: number; code: string }
   50054: { statusCode: 409, code: 'BLOOD_BAG_NOT_IN_TRANSIT' },
   50055: { statusCode: 400, code: 'WRONG_DESTINATION_HOSPITAL' },
   50057: { statusCode: 400, code: 'INVALID_PARTNER_HOSPITAL' },
+  50058: { statusCode: 400, code: 'INVALID_EMERGENCY_RESPONSE' },
+  50059: { statusCode: 409, code: 'EMERGENCY_REQUEST_CLOSED' },
   50060: { statusCode: 409, code: 'EMAIL_ALREADY_EXISTS' },
   50061: { statusCode: 400, code: 'DONOR_VERIFICATION_FAILED' },
   50062: { statusCode: 400, code: 'DONOR_VERIFICATION_FAILED' },

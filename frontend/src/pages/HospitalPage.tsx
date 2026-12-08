@@ -117,6 +117,7 @@ export function HospitalPage() {
   const canDispatchToHospital = isRedCrossStaff || isAdmin;
 
   const [dispatches, setDispatches] = useState<DispatchItem[]>([]);
+  const [emergencies, setEmergencies] = useState<EmergencyRequestRecord[]>([]);
   const [hospitals, setHospitals] = useState<HospitalItem[]>([]);
   const [activeBags, setActiveBags] = useState<BloodBagLookupDetail[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +137,8 @@ export function HospitalPage() {
   useEffect(() => {
     if (location.hash === '#dispatch-history-section') {
       document.getElementById('dispatch-history-section')?.scrollIntoView({ behavior: 'smooth' });
+    } else if (location.hash === '#hospital-sos-list') {
+      document.getElementById('hospital-sos-list')?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [location.hash]);
 
@@ -197,12 +200,16 @@ export function HospitalPage() {
   const loadData = useCallback(async () => {
     setError(null);
     try {
-      const [dispRes, hospRes, bagsRes] = await Promise.all([
+      const [dispRes, hospRes, bagsRes, emergRes] = await Promise.all([
         apiRequest<DispatchItem[]>('/api/v1/hospital/dispatches', { query: { limit: 'all' } }),
         apiRequest<HospitalItem[]>('/api/v1/hospital/hospitals'),
         apiRequest<BloodBagLookupDetail[]>('/api/v1/hospital/blood-bags/active'),
+        apiRequest<EmergencyRequestRecord[]>('/api/v1/hospital/emergency-requests'),
       ]);
       setDispatches(filterTv2Dispatches(dispRes.data));
+      setEmergencies(
+        (emergRes.data || []).filter((item) => !/^BA-WS-911$/i.test(item.maBenhAn ?? '')),
+      );
       const scopedHospitals = filterTv2Hospitals(hospRes.data);
       setHospitals(scopedHospitals);
       setActiveBags(bagsRes.data || []);
@@ -324,6 +331,8 @@ export function HospitalPage() {
     });
 
     hospitalSocket.on('hospital:dispatch_created', coalescedLoadData);
+    hospitalSocket.on('emergency:red_alert', coalescedLoadData);
+    hospitalSocket.on('emergency:updated', coalescedLoadData);
     inventorySocket.on('inventory:stock_changed', coalescedLoadData);
 
     return () => {
@@ -1788,7 +1797,14 @@ export function HospitalPage() {
         )}
       </div>
 
-      <SosPanel hospitals={hospitals} onCreated={handlePrepareSosDispatch} />
+      <SosPanel
+        hospitals={hospitals}
+        emergencies={emergencies}
+        inStockBags={inStockBags}
+        onCreated={handlePrepareSosDispatch}
+        onPrepareDispatch={canDispatchToHospital ? handlePrepareSosDispatch : undefined}
+        onRefresh={loadData}
+      />
 
       {/* Dispatches History */}
       <Card id="dispatch-history-section" className="p-4 overflow-x-auto">

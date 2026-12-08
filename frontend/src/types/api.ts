@@ -288,6 +288,8 @@ export interface RareBloodVaultDonorRecord {
   maskedPhone: string;
 }
 
+export type EmergencyStockResponse = 'CON_MAU' | 'HET_MAU';
+
 export interface EmergencyRequestRecord {
   id: string;
   hospitalId: string;
@@ -298,6 +300,12 @@ export interface EmergencyRequestRecord {
   soLuongTui: number;
   mucDoKhan: 'NGUY_CAP' | 'RAT_KHAN';
   trangThaiXuLy: string;
+  thoiGianXacNhan?: string | null;
+  phanHoiKhoMau?: EmergencyStockResponse | null;
+  ghiChuPhanHoi?: string | null;
+  thoiGianPhanHoi?: string | null;
+  nguoiPhanHoiEmail?: string | null;
+  thoiGianBaoLanhDao?: string | null;
   createdAt: string;
 }
 
@@ -311,6 +319,11 @@ export interface EmergencyRequestItem {
   urgencyLevel: 'NGUY_CAP' | 'RAT_KHAN';
   patientCaseId: string;
   trangThai: string;
+  phanHoiKhoMau?: EmergencyStockResponse | null;
+  ghiChuPhanHoi?: string | null;
+  thoiGianPhanHoi?: string | null;
+  nguoiPhanHoiEmail?: string | null;
+  thoiGianBaoLanhDao?: string | null;
   createdAt: string;
 }
 

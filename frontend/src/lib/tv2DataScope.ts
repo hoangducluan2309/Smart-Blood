@@ -155,6 +155,11 @@ export function normalizeTv2Emergencies(
       urgencyLevel: item.mucDoKhan,
       patientCaseId: item.maBenhAn,
       trangThai: item.trangThaiXuLy,
+      phanHoiKhoMau: item.phanHoiKhoMau ?? null,
+      ghiChuPhanHoi: item.ghiChuPhanHoi ?? null,
+      thoiGianPhanHoi: item.thoiGianPhanHoi ?? null,
+      nguoiPhanHoiEmail: item.nguoiPhanHoiEmail ?? null,
+      thoiGianBaoLanhDao: item.thoiGianBaoLanhDao ?? null,
       createdAt: item.createdAt,
     }));
 }

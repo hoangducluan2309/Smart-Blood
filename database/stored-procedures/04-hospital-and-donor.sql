@@ -157,6 +157,146 @@ END;
 GO
 
 -- ----------------------------------------------------------------------------
+-- usp_RespondEmergencyRequest: Nhan vien Hoi CTD / Admin phan hoi CON_MAU / HET_MAU
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.usp_RespondEmergencyRequest
+    @EmergencyRequestId UNIQUEIDENTIFIER,
+    @StaffUserId UNIQUEIDENTIFIER,
+    @PhanHoiKhoMau VARCHAR(20),
+    @GhiChuPhanHoi NVARCHAR(500) = NULL,
+    @DiaChiIP VARCHAR(45) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF @PhanHoiKhoMau NOT IN ('CON_MAU', 'HET_MAU')
+            THROW 50058, N'Trạng thái phản hồi kho máu phải là CON_MAU hoặc HET_MAU.', 1;
+
+        DECLARE @Status VARCHAR(25);
+        SELECT @Status = trangThaiXuLy
+        FROM dbo.EmergencyRequests WITH (UPDLOCK, ROWLOCK)
+        WHERE id = @EmergencyRequestId;
+
+        IF @Status IS NULL
+            THROW 50051, N'Không tìm thấy lệnh cấp cứu.', 1;
+
+        IF @Status IN ('COMPLETED', 'CANCELLED')
+            THROW 50059, N'Lệnh SOS đã đóng, không thể gửi phản hồi thêm.', 1;
+
+        DECLARE @NowUTC DATETIME2(3) = SYSUTCDATETIME();
+        DECLARE @CleanNote NVARCHAR(500) = NULLIF(LTRIM(RTRIM(@GhiChuPhanHoi)), N'');
+
+        UPDATE dbo.EmergencyRequests
+        SET phanHoiKhoMau = @PhanHoiKhoMau,
+            ghiChuPhanHoi = @CleanNote,
+            thoiGianPhanHoi = @NowUTC,
+            nguoiPhanHoiId = @StaffUserId,
+            trangThaiXuLy = CASE WHEN trangThaiXuLy = 'PENDING' THEN 'ACKNOWLEDGED' ELSE trangThaiXuLy END,
+            thoiGianXacNhan = COALESCE(thoiGianXacNhan, @NowUTC),
+            nguoiXacNhanId = COALESCE(nguoiXacNhanId, @StaffUserId),
+            updatedAt = @NowUTC
+        WHERE id = @EmergencyRequestId;
+
+        DECLARE @LogDetail NVARCHAR(500) = CONCAT(
+            N'emergencyId=', @EmergencyRequestId,
+            N'; stockStatus=', @PhanHoiKhoMau,
+            CASE WHEN @CleanNote IS NOT NULL THEN CONCAT(N'; note=', LEFT(@CleanNote, 200)) ELSE N'' END
+        );
+        EXEC dbo.usp_WriteAuditLog @StaffUserId, 'EMERGENCY_STOCK_RESPONDED', @LogDetail, @DiaChiIP;
+
+        COMMIT TRANSACTION;
+
+        SELECT
+            e.id,
+            e.hospitalId,
+            h.tenBenhVien,
+            e.maBenhAn,
+            e.nhomMauCan,
+            e.rhFactor,
+            e.soLuongTui,
+            e.mucDoKhan,
+            e.trangThaiXuLy,
+            e.thoiGianXacNhan,
+            e.nguoiXacNhanId,
+            e.phanHoiKhoMau,
+            e.ghiChuPhanHoi,
+            e.thoiGianPhanHoi,
+            respUser.email AS nguoiPhanHoiEmail,
+            e.thoiGianBaoLanhDao,
+            e.createdAt
+        FROM dbo.EmergencyRequests e
+        INNER JOIN dbo.Hospitals h ON h.id = e.hospitalId
+        LEFT JOIN dbo.Users respUser ON respUser.id = e.nguoiPhanHoiId
+        WHERE e.id = @EmergencyRequestId;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- usp_MarkEmergencyLeaderEscalated: Danh dau da gui email khan cho lanh dao sau 2 phut
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.usp_MarkEmergencyLeaderEscalated
+    @EmergencyRequestId UNIQUEIDENTIFIER,
+    @RecipientEmails NVARCHAR(500) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @Status VARCHAR(25);
+        DECLARE @AckTime DATETIME2(3);
+        DECLARE @StockResp VARCHAR(20);
+        DECLARE @EscalatedTime DATETIME2(3);
+
+        SELECT
+            @Status = trangThaiXuLy,
+            @AckTime = thoiGianXacNhan,
+            @StockResp = phanHoiKhoMau,
+            @EscalatedTime = thoiGianBaoLanhDao
+        FROM dbo.EmergencyRequests WITH (UPDLOCK, ROWLOCK)
+        WHERE id = @EmergencyRequestId;
+
+        IF @Status = 'PENDING' AND @AckTime IS NULL AND @StockResp IS NULL AND @EscalatedTime IS NULL
+        BEGIN
+            DECLARE @NowUTC DATETIME2(3) = SYSUTCDATETIME();
+            UPDATE dbo.EmergencyRequests
+            SET thoiGianBaoLanhDao = @NowUTC,
+                updatedAt = @NowUTC
+            WHERE id = @EmergencyRequestId;
+
+            DECLARE @LogDetail NVARCHAR(500) = CONCAT(
+                N'emergencyId=', @EmergencyRequestId,
+                N'; recipients=', COALESCE(LEFT(@RecipientEmails, 300), N'')
+            );
+            EXEC dbo.usp_WriteAuditLog NULL, 'EMERGENCY_LEADER_ESCALATED', @LogDetail, NULL;
+
+            COMMIT TRANSACTION;
+            SELECT CAST(1 AS BIT) AS marked, @NowUTC AS thoiGianBaoLanhDao;
+            RETURN;
+        END;
+
+        COMMIT TRANSACTION;
+        SELECT CAST(0 AS BIT) AS marked, @EscalatedTime AS thoiGianBaoLanhDao;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- ----------------------------------------------------------------------------
 -- usp_DispatchBloodBagsFEFO: Xuat kho FEFO voi UPDLOCK, ROWLOCK, READPAST
 -- ----------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE dbo.usp_DispatchBloodBagsFEFO
@@ -230,6 +370,9 @@ BEGIN
             SET trangThaiXuLy = 'DISPATCHED',
                 thoiGianXacNhan = COALESCE(thoiGianXacNhan, SYSUTCDATETIME()),
                 nguoiXacNhanId = COALESCE(nguoiXacNhanId, @DispatchedBy),
+                phanHoiKhoMau = COALESCE(phanHoiKhoMau, 'CON_MAU'),
+                thoiGianPhanHoi = COALESCE(thoiGianPhanHoi, SYSUTCDATETIME()),
+                nguoiPhanHoiId = COALESCE(nguoiPhanHoiId, @DispatchedBy),
                 updatedAt = SYSUTCDATETIME()
             WHERE id = @EmergencyRequestId;
         END;
@@ -1166,6 +1309,9 @@ BEGIN
             SET trangThaiXuLy = 'DISPATCHED',
                 thoiGianXacNhan = COALESCE(thoiGianXacNhan, SYSUTCDATETIME()),
                 nguoiXacNhanId = COALESCE(nguoiXacNhanId, @DispatchedBy),
+                phanHoiKhoMau = COALESCE(phanHoiKhoMau, 'CON_MAU'),
+                thoiGianPhanHoi = COALESCE(thoiGianPhanHoi, SYSUTCDATETIME()),
+                nguoiPhanHoiId = COALESCE(nguoiPhanHoiId, @DispatchedBy),
                 updatedAt = SYSUTCDATETIME()
             WHERE id = @EmergencyRequestId;
         END;

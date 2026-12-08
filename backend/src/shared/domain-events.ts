@@ -51,7 +51,19 @@ export interface DomainEventMap {
   };
   'emergency:updated': {
     emergencyId: string;
+    hospitalId?: string;
+    tenBenhVien?: string;
+    maBenhAn?: string;
+    nhomMauCan?: string;
+    rhFactor?: string;
+    soLuongTui?: number;
+    mucDoKhan?: string;
     trangThaiXuLy: string;
+    phanHoiKhoMau?: 'CON_MAU' | 'HET_MAU' | null;
+    ghiChuPhanHoi?: string | null;
+    thoiGianPhanHoi?: Date | string | null;
+    nguoiPhanHoiEmail?: string | null;
+    thoiGianBaoLanhDao?: Date | string | null;
   };
   'hospital:bag_received': {
     bagId: string;

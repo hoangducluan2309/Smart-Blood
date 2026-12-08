@@ -1,0 +1,82 @@
+@startuml
+skinparam dpi 200
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam nodesep 95
+skinparam ranksep 54
+skinparam roundcorner 6
+hide circle
+
+skinparam entity {
+  BackgroundColor #FFFFFF
+  BorderColor #103E8A
+  FontColor #0F172A
+  AttributeFontSize 11
+}
+
+entity "EmergencyRequests" as Emergency #FEF2F2 {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  hospitalId : UNIQUEIDENTIFIER <<FK>>
+  bacSiYeuCauId : UNIQUEIDENTIFIER <<FK>>
+  maBenhAn : NVARCHAR(50)
+  nhomMauCan, rhFactor, soLuongTui
+  mucDoKhan : NGUY_CAP | RAT_KHAN
+  trangThaiXuLy : PENDING..COMPLETED
+  nguoiXacNhanId, thoiGianXacNhan
+}
+
+entity "HospitalDispatches" as Dispatches #F0FDFA {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  hospitalId : UNIQUEIDENTIFIER <<FK>>
+  noiNhanTuiMau : NVARCHAR(250)
+  emergencyRequestId : UNIQUEIDENTIFIER <<FK>>
+  bienSoXe, taiXeHotline
+  thoiGianXuatKho : DATETIME2(3) UTC
+  trangThaiGiao : IN_TRANSIT|PARTIAL|DELIVERED
+  dispatchedBy : UNIQUEIDENTIFIER <<FK>>
+}
+
+entity "HospitalDispatchBags" as DispatchBags #F0FDFA {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  dispatchId : UNIQUEIDENTIFIER <<FK, UQ>>
+  bagId : UNIQUEIDENTIFIER <<FK, UQ>>
+  thoiGianTiepNhan : DATETIME2(3) UTC
+  nhanVienNhanId : UNIQUEIDENTIFIER <<FK>>
+  nhietDoGhiNhan : DECIMAL(4,1)
+}
+
+entity "AuditLogs" as AuditLogs #F8FAFC {
+  * **id** : UNIQUEIDENTIFIER <<PK>> (SEQ)
+  --
+  userId : UNIQUEIDENTIFIER <<FK>>
+  hanhDong : VARCHAR(60)
+  chiTiet : NVARCHAR(2000)
+  diaChiIP : VARCHAR(45)
+  thoiGianTao : DATETIME2(7) UTC
+  hashTruoc, hash : CHAR(64) (SHA-256)
+}
+
+entity "BloodBags & View" as BloodBags #F0FDF4 {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  maVachTuiMau : VARCHAR(60) <<UQ>>
+  nhomMau, rhFactor, theTich
+  ngayLayMau, ngayHetHan (FEFO ASC)
+  trangThai : QUARANTINE..HOSPITAL_RECEIVED
+  destinationHospitalId : UNIQUEIDENTIFIER <<FK>>
+  --
+  <<View>> vw_BloodInventorySummary
+}
+
+Emergency |o-right-o{ Dispatches : "điều phối"
+Dispatches ||-right-|{ DispatchBags : "1..N túi"
+Emergency -[hidden]down- AuditLogs
+AuditLogs .-right-. BloodBags : "ghi vết INSERT-only"
+BloodBags ||-up-o{ DispatchBags : "QR /h?s=..."
+@enduml

@@ -473,14 +473,59 @@ BEGIN
             DEFAULT 'PENDING',
         thoiGianXacNhan DATETIME2(3) NULL,
         nguoiXacNhanId UNIQUEIDENTIFIER NULL,
+        phanHoiKhoMau VARCHAR(20) NULL
+            CONSTRAINT chk_EmergencyRequests_phanHoi CHECK (
+                phanHoiKhoMau IS NULL OR phanHoiKhoMau IN ('CON_MAU', 'HET_MAU')
+            ),
+        ghiChuPhanHoi NVARCHAR(500) NULL,
+        thoiGianPhanHoi DATETIME2(3) NULL,
+        nguoiPhanHoiId UNIQUEIDENTIFIER NULL,
+        thoiGianBaoLanhDao DATETIME2(3) NULL,
         createdAt DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
         updatedAt DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
         CONSTRAINT fk_EmergencyRequests_Hospitals FOREIGN KEY (hospitalId) REFERENCES dbo.Hospitals(id),
         CONSTRAINT fk_EmergencyRequests_Requester FOREIGN KEY (bacSiYeuCauId) REFERENCES dbo.Users(id),
-        CONSTRAINT fk_EmergencyRequests_Acknowledger FOREIGN KEY (nguoiXacNhanId) REFERENCES dbo.Users(id)
+        CONSTRAINT fk_EmergencyRequests_Acknowledger FOREIGN KEY (nguoiXacNhanId) REFERENCES dbo.Users(id),
+        CONSTRAINT fk_EmergencyRequests_Responder FOREIGN KEY (nguoiPhanHoiId) REFERENCES dbo.Users(id)
     );
     CREATE INDEX idx_EmergencyRequests_trangThai_createdAt
         ON dbo.EmergencyRequests(trangThaiXuLy, createdAt DESC);
+END;
+GO
+
+IF COL_LENGTH(N'dbo.EmergencyRequests', N'phanHoiKhoMau') IS NULL
+BEGIN
+    ALTER TABLE dbo.EmergencyRequests
+        ADD phanHoiKhoMau VARCHAR(20) NULL
+            CONSTRAINT chk_EmergencyRequests_phanHoi CHECK (
+                phanHoiKhoMau IS NULL OR phanHoiKhoMau IN ('CON_MAU', 'HET_MAU')
+            );
+END;
+GO
+
+IF COL_LENGTH(N'dbo.EmergencyRequests', N'ghiChuPhanHoi') IS NULL
+BEGIN
+    ALTER TABLE dbo.EmergencyRequests ADD ghiChuPhanHoi NVARCHAR(500) NULL;
+END;
+GO
+
+IF COL_LENGTH(N'dbo.EmergencyRequests', N'thoiGianPhanHoi') IS NULL
+BEGIN
+    ALTER TABLE dbo.EmergencyRequests ADD thoiGianPhanHoi DATETIME2(3) NULL;
+END;
+GO
+
+IF COL_LENGTH(N'dbo.EmergencyRequests', N'nguoiPhanHoiId') IS NULL
+BEGIN
+    ALTER TABLE dbo.EmergencyRequests ADD nguoiPhanHoiId UNIQUEIDENTIFIER NULL;
+    ALTER TABLE dbo.EmergencyRequests
+        ADD CONSTRAINT fk_EmergencyRequests_Responder FOREIGN KEY (nguoiPhanHoiId) REFERENCES dbo.Users(id);
+END;
+GO
+
+IF COL_LENGTH(N'dbo.EmergencyRequests', N'thoiGianBaoLanhDao') IS NULL
+BEGIN
+    ALTER TABLE dbo.EmergencyRequests ADD thoiGianBaoLanhDao DATETIME2(3) NULL;
 END;
 GO
 

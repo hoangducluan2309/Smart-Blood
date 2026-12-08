@@ -69,19 +69,52 @@ export async function callCreateEmergencyRequest(options: {
 export async function findEmergencyAckStatus(emergencyId: string): Promise<{
   id: string;
   hospitalId: string;
+  tenBenhVien: string;
+  maBenhAn: string;
+  nhomMauCan: BloodType;
+  rhFactor: RhFactor;
+  soLuongTui: number;
+  mucDoKhan: string;
   trangThaiXuLy: string;
   thoiGianXacNhan: Date | null;
+  phanHoiKhoMau: 'CON_MAU' | 'HET_MAU' | null;
+  thoiGianBaoLanhDao: Date | null;
+  createdAt: Date;
 } | null> {
   const req = priorityPool.request();
   req.input('Id', sql.UniqueIdentifier, emergencyId);
   const res = await req.query<{
     id: string;
     hospitalId: string;
+    tenBenhVien: string;
+    maBenhAn: string;
+    nhomMauCan: BloodType;
+    rhFactor: RhFactor;
+    soLuongTui: number;
+    mucDoKhan: string;
     trangThaiXuLy: string;
     thoiGianXacNhan: Date | null;
+    phanHoiKhoMau: 'CON_MAU' | 'HET_MAU' | null;
+    thoiGianBaoLanhDao: Date | null;
+    createdAt: Date;
   }>(`
-    SELECT id, hospitalId, trangThaiXuLy, thoiGianXacNhan
-    FROM dbo.EmergencyRequests WHERE id = @Id;
+    SELECT
+      e.id,
+      e.hospitalId,
+      h.tenBenhVien,
+      e.maBenhAn,
+      e.nhomMauCan,
+      e.rhFactor,
+      e.soLuongTui,
+      e.mucDoKhan,
+      e.trangThaiXuLy,
+      e.thoiGianXacNhan,
+      e.phanHoiKhoMau,
+      e.thoiGianBaoLanhDao,
+      e.createdAt
+    FROM dbo.EmergencyRequests e
+    INNER JOIN dbo.Hospitals h ON h.id = e.hospitalId
+    WHERE e.id = @Id;
   `);
   return res.recordset[0] ?? null;
 }
@@ -103,6 +136,59 @@ export async function callAcknowledgeEmergencyRequest(options: {
     nguoiXacNhanId: string | null;
   }>('dbo.usp_AcknowledgeEmergencyRequest');
   return res.recordset[0]!;
+}
+
+export async function callRespondEmergencyRequest(options: {
+  emergencyId: string;
+  staffUserId: string;
+  stockStatus: 'CON_MAU' | 'HET_MAU';
+  note?: string;
+  ip: string | null;
+}) {
+  const req = priorityPool.request();
+  req.input('EmergencyRequestId', sql.UniqueIdentifier, options.emergencyId);
+  req.input('StaffUserId', sql.UniqueIdentifier, options.staffUserId);
+  req.input('PhanHoiKhoMau', sql.VarChar(20), options.stockStatus);
+  req.input('GhiChuPhanHoi', sql.NVarChar(500), options.note ?? null);
+  req.input('DiaChiIP', sql.VarChar(45), options.ip);
+
+  const res = await req.execute<{
+    id: string;
+    hospitalId: string;
+    tenBenhVien: string;
+    maBenhAn: string;
+    nhomMauCan: BloodType;
+    rhFactor: RhFactor;
+    soLuongTui: number;
+    mucDoKhan: string;
+    trangThaiXuLy: string;
+    thoiGianXacNhan: Date | null;
+    nguoiXacNhanId: string | null;
+    phanHoiKhoMau: 'CON_MAU' | 'HET_MAU';
+    ghiChuPhanHoi: string | null;
+    thoiGianPhanHoi: Date | null;
+    nguoiPhanHoiEmail: string | null;
+    thoiGianBaoLanhDao: Date | null;
+    createdAt: Date;
+  }>('dbo.usp_RespondEmergencyRequest');
+  return res.recordset[0]!;
+}
+
+export async function callMarkEmergencyLeaderEscalated(options: {
+  emergencyId: string;
+  recipientEmails: string[];
+}): Promise<{ marked: boolean; thoiGianBaoLanhDao: Date | null }> {
+  const req = priorityPool.request();
+  req.input('EmergencyRequestId', sql.UniqueIdentifier, options.emergencyId);
+  req.input('RecipientEmails', sql.NVarChar(500), options.recipientEmails.join(', '));
+  const res = await req.execute<{ marked: boolean; thoiGianBaoLanhDao: Date | null }>(
+    'dbo.usp_MarkEmergencyLeaderEscalated',
+  );
+  const row = res.recordset[0];
+  return {
+    marked: Boolean(row?.marked),
+    thoiGianBaoLanhDao: row?.thoiGianBaoLanhDao ?? null,
+  };
 }
 
 export async function callDispatchBloodBagsFefo(options: {
@@ -260,11 +346,26 @@ export async function queryEmergencyRequests(hospitalId: string | null) {
   const req = mainPool.request();
   req.input('HospitalId', sql.UniqueIdentifier, hospitalId);
   const res = await req.query(`
-    SELECT e.id, e.hospitalId, h.tenBenhVien, e.maBenhAn, e.nhomMauCan,
-      e.rhFactor, e.soLuongTui, e.mucDoKhan, e.trangThaiXuLy,
-      e.thoiGianXacNhan, e.createdAt
+    SELECT
+      e.id,
+      e.hospitalId,
+      h.tenBenhVien,
+      e.maBenhAn,
+      e.nhomMauCan,
+      e.rhFactor,
+      e.soLuongTui,
+      e.mucDoKhan,
+      e.trangThaiXuLy,
+      e.thoiGianXacNhan,
+      e.phanHoiKhoMau,
+      e.ghiChuPhanHoi,
+      e.thoiGianPhanHoi,
+      respUser.email AS nguoiPhanHoiEmail,
+      e.thoiGianBaoLanhDao,
+      e.createdAt
     FROM dbo.EmergencyRequests e
     INNER JOIN dbo.Hospitals h ON h.id = e.hospitalId
+    LEFT JOIN dbo.Users respUser ON respUser.id = e.nguoiPhanHoiId
     WHERE (
       @HospitalId IS NULL
       OR e.hospitalId = @HospitalId

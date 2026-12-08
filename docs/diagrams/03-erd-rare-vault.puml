@@ -1,0 +1,81 @@
+@startuml
+skinparam dpi 200
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam nodesep 95
+skinparam ranksep 52
+skinparam roundcorner 6
+hide circle
+
+skinparam entity {
+  BackgroundColor #FFFFFF
+  BorderColor #7E22CE
+  FontColor #0F172A
+  AttributeFontSize 11
+}
+
+entity "Hospitals" as Hospitals #F0FDFA {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  tenBenhVien : NVARCHAR(200)
+  diaChi : NVARCHAR(300)
+  hotlineCapCuu : VARCHAR(20)
+  toaDoLat, toaDoLng : DECIMAL(9,6)
+  trangThaiHopTac : ACTIVE|INACTIVE
+}
+
+entity "Users" as Users #EFF6FF {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  email : NVARCHAR(255) <<UQ>>
+  matKhauHash : VARCHAR(255) (Bcrypt)
+  vaiTro : ADMIN|RED_CROSS|HOSP|DONOR
+  hospitalId : UNIQUEIDENTIFIER <<FK>>
+  laNguoiPheDuyet : BIT (CHECK ADMIN)
+  emailDaXacThuc : BIT
+  trangThai : PENDING|ACTIVE|LOCKED
+}
+
+entity "Donors" as Donors #FEF2F2 {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  cccd : CHAR(12) <<UQ>>
+  hoTen, ngaySinh, gioiTinh
+  soDienThoai, diaChi (NULL nếu Rh-)
+  nhomMau, rhFactor, laNhomMauHiem
+  avatarUrl : NVARCHAR(MAX)
+  userId : UNIQUEIDENTIFIER <<FK>>
+}
+
+entity "VaultUnlockRequests" as VaultUnlock #FAF5FF {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  requesterId : UNIQUEIDENTIFIER <<FK>>
+  approverId : UNIQUEIDENTIFIER <<FK>> (<> req)
+  donorId : UNIQUEIDENTIFIER <<FK>>
+  maBenhAn : NVARCHAR(50)
+  nguoiMoHoTen, nguoiMoId, lyDoMo
+  trangThai : PENDING|APPROVED|EXPIRED
+  approvedAt, expiresAt (15 phút)
+}
+
+entity "RareBloodVault" as RareVault #FAF5FF {
+  * **id** : UNIQUEIDENTIFIER <<PK>>
+  --
+  donorId : UNIQUEIDENTIFIER <<FK, UQ>>
+  nhomMauHiem : VARCHAR(20)
+  keyVersion : INT DEFAULT 1
+  encryptedPhone, ivPhone (12B), authTagPhone
+  encryptedAddress, ivAddress (12B), authTagAddress
+}
+
+Hospitals ||-right-o{ Users : "trực thuộc"
+Users |o-right-o| Donors : "liên kết"
+Users ||-down-o{ VaultUnlock : "requester / approver"
+Donors ||-down-o{ VaultUnlock : "donorId"
+Donors ||-down-o| RareVault : "niêm phong 1..1"
+VaultUnlock -[hidden]right- RareVault
+@enduml

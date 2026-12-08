@@ -332,6 +332,7 @@ function registerOperationsEvents(ns: SocketNamespaces): void {
 
   domainEvents.on('emergency:red_alert', (payload) => {
     ns.emergencyNs.emit('emergency:red_alert', payload);
+    ns.hospitalNs.emit('emergency:red_alert', payload);
     logger.info('socket_emergency_red_alert_emitted', {
       emergencyId: payload.emergencyId,
       hospitalId: payload.hospitalId,
@@ -340,6 +341,7 @@ function registerOperationsEvents(ns: SocketNamespaces): void {
 
   domainEvents.on('emergency:updated', (payload) => {
     ns.emergencyNs.emit('emergency:updated', payload);
+    ns.hospitalNs.emit('emergency:updated', payload);
   });
 
   domainEvents.on('inventory:stock_changed', (payload) => {

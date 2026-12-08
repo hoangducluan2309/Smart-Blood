@@ -1,4 +1,4 @@
-import { env } from '../../config/env.js';
+import { env, readActiveTunnelUrl } from '../../config/env.js';
 import { getCompatibleDonorBloodGroups } from '../../config/medical-thresholds.js';
 import { domainEvents } from '../../shared/domain-events.js';
 import { AppError } from '../../shared/app-error.js';
@@ -8,9 +8,11 @@ import { buildPaginationMeta } from '../../shared/pagination.js';
 import type { AuthUser } from '../../types/domain.js';
 import { getInventoryOverview } from '../inventory-vault/service.js';
 import {
+  buildLeaderEscalationEmailContent,
   isEmergencyFromPartnerHospital,
   isPartnerHospitalId,
   resolveEmergencyHospitalId,
+  resolveLeaderEscalationEmails,
 } from './sos-access.js';
 import {
   callAcknowledgeEmergencyRequest,
@@ -19,6 +21,8 @@ import {
   callDispatchBloodBagsFefo,
   callDispatchSingleBloodBag,
   callHospitalReceiveBloodBag,
+  callMarkEmergencyLeaderEscalated,
+  callRespondEmergencyRequest,
   callUpdateBloodDispatch,
   findEmergencyAckStatus,
   lookupBloodBagByCode,
@@ -33,6 +37,7 @@ import type {
   DispatchSingleBloodBagInput,
   EmergencyAlertInput,
   ListDispatchesQuery,
+  RespondEmergencyInput,
   UpdateDispatchInput,
   VerifyAndReceiveInput,
 } from './schemas.js';
@@ -40,8 +45,22 @@ import type {
 interface FallbackEmailOptions {
   emergencyId: string;
   tenBenhVien: string;
+  maBenhAn: string;
   bloodLabel: string;
   unitsNeeded: number;
+  mucDoKhan: string;
+  createdAt: Date;
+}
+
+const pendingEscalationTimers = new Map<string, NodeJS.Timeout>();
+
+export function clearEmergencyEscalationTimer(emergencyId: string): void {
+  const key = emergencyId.toLowerCase();
+  const existing = pendingEscalationTimers.get(key);
+  if (existing) {
+    clearTimeout(existing);
+    pendingEscalationTimers.delete(key);
+  }
 }
 
 function assertSupportedDispatchHospital(hospitalId?: string | null): void {
@@ -54,20 +73,84 @@ function assertSupportedDispatchHospital(hospitalId?: string | null): void {
 }
 
 async function sendEmergencyFallbackEmails(options: FallbackEmailOptions): Promise<void> {
+  pendingEscalationTimers.delete(options.emergencyId.toLowerCase());
   try {
     const status = await findEmergencyAckStatus(options.emergencyId);
-    if (!status || status.thoiGianXacNhan !== null || status.trangThaiXuLy !== 'PENDING') {
+    if (
+      !status ||
+      status.thoiGianXacNhan !== null ||
+      status.phanHoiKhoMau !== null ||
+      status.trangThaiXuLy !== 'PENDING' ||
+      status.thoiGianBaoLanhDao !== null
+    ) {
       return;
     }
-    const subject =
-      `[KHẨN CẤP - CHƯA XÁC NHẬN] ${options.tenBenhVien} ` +
-      `cần ${options.unitsNeeded} túi ${options.bloodLabel}`;
-    const html =
-      `<p>Lệnh cấp cứu <strong>${options.emergencyId}</strong> ` +
-      `từ <strong>${options.tenBenhVien}</strong> chưa được xác nhận sau 2 phút.</p>`;
-    await Promise.all(
-      env.emergencyOncallEmails.map((email) => sendEmail({ to: email, subject, html })),
+
+    const recipients = resolveLeaderEscalationEmails(
+      env.emergencyOncallEmails,
+      env.vaultApproverEmails,
     );
+    if (recipients.length === 0) {
+      logger.warn('emergency_leader_escalation_no_recipients', {
+        emergencyId: options.emergencyId,
+      });
+      return;
+    }
+
+    const timeoutMinutes = Math.max(1, Math.round(env.EMERGENCY_ACK_TIMEOUT_MS / 60_000));
+    const { subject, html } = buildLeaderEscalationEmailContent({
+      emergencyId: status.id,
+      tenBenhVien: status.tenBenhVien || options.tenBenhVien,
+      maBenhAn: status.maBenhAn || options.maBenhAn,
+      bloodLabel: `${status.nhomMauCan}${status.rhFactor}`,
+      unitsNeeded: status.soLuongTui,
+      mucDoKhan: status.mucDoKhan,
+      createdAt: status.createdAt ?? options.createdAt,
+      timeoutMinutes,
+      appBaseUrl: readActiveTunnelUrl() ?? env.APP_BASE_URL,
+    });
+
+    const sendResults = await Promise.allSettled(
+      recipients.map((email) => sendEmail({ to: email, subject, html })),
+    );
+    const failedReasons = sendResults
+      .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+      .map((r) => (r.reason instanceof Error ? r.reason.message : String(r.reason)));
+
+    if (failedReasons.length === recipients.length) {
+      logger.error('emergency_fallback_notify_failed', {
+        emergencyId: options.emergencyId,
+        recipientsCount: recipients.length,
+        errorMessage: failedReasons.join('; '),
+      });
+      return;
+    }
+
+    const escalation = await callMarkEmergencyLeaderEscalated({
+      emergencyId: options.emergencyId,
+      recipientEmails: recipients,
+    });
+
+    logger.warn('emergency_leader_escalation_sent', {
+      emergencyId: options.emergencyId,
+      recipientsCount: recipients.length,
+      failedCount: failedReasons.length,
+      marked: escalation.marked,
+    });
+
+    domainEvents.emit('emergency:updated', {
+      emergencyId: status.id,
+      hospitalId: status.hospitalId,
+      tenBenhVien: status.tenBenhVien,
+      maBenhAn: status.maBenhAn,
+      nhomMauCan: status.nhomMauCan,
+      rhFactor: status.rhFactor,
+      soLuongTui: status.soLuongTui,
+      mucDoKhan: status.mucDoKhan,
+      trangThaiXuLy: status.trangThaiXuLy,
+      phanHoiKhoMau: status.phanHoiKhoMau,
+      thoiGianBaoLanhDao: escalation.thoiGianBaoLanhDao ?? new Date(),
+    });
   } catch (err) {
     logger.error('emergency_fallback_notify_failed', {
       emergencyId: options.emergencyId,
@@ -77,10 +160,13 @@ async function sendEmergencyFallbackEmails(options: FallbackEmailOptions): Promi
 }
 
 function scheduleEmergencyAckFallback(options: FallbackEmailOptions): void {
+  const key = options.emergencyId.toLowerCase();
+  clearEmergencyEscalationTimer(key);
   const timer = setTimeout(() => {
     void sendEmergencyFallbackEmails(options);
   }, env.EMERGENCY_ACK_TIMEOUT_MS);
   timer.unref();
+  pendingEscalationTimers.set(key, timer);
 }
 
 export async function getHospitalInventoryOverview() {
@@ -104,8 +190,11 @@ function dispatchEmergencySideEffects(
   scheduleEmergencyAckFallback({
     emergencyId: emergency.id,
     tenBenhVien: emergency.tenBenhVien,
+    maBenhAn: emergency.maBenhAn,
     bloodLabel: `${emergency.nhomMauCan}${emergency.rhFactor}`,
     unitsNeeded: emergency.soLuongTui,
+    mucDoKhan: emergency.mucDoKhan,
+    createdAt: emergency.createdAt,
   });
 }
 
@@ -155,11 +244,45 @@ export async function acknowledgeEmergencyAlert(options: {
     }
   }
   const ack = await callAcknowledgeEmergencyRequest(options);
+  clearEmergencyEscalationTimer(options.emergencyId);
   domainEvents.emit('emergency:updated', {
     emergencyId: ack.id,
     trangThaiXuLy: ack.trangThaiXuLy,
   });
   return ack;
+}
+
+export async function respondEmergencyRequest(options: {
+  emergencyId: string;
+  staffUserId: string;
+  input: RespondEmergencyInput;
+  ip: string | null;
+}) {
+  const updated = await callRespondEmergencyRequest({
+    emergencyId: options.emergencyId,
+    staffUserId: options.staffUserId,
+    stockStatus: options.input.stockStatus,
+    note: options.input.note,
+    ip: options.ip,
+  });
+  clearEmergencyEscalationTimer(options.emergencyId);
+  domainEvents.emit('emergency:updated', {
+    emergencyId: updated.id,
+    hospitalId: updated.hospitalId,
+    tenBenhVien: updated.tenBenhVien,
+    maBenhAn: updated.maBenhAn,
+    nhomMauCan: updated.nhomMauCan,
+    rhFactor: updated.rhFactor,
+    soLuongTui: updated.soLuongTui,
+    mucDoKhan: updated.mucDoKhan,
+    trangThaiXuLy: updated.trangThaiXuLy,
+    phanHoiKhoMau: updated.phanHoiKhoMau,
+    ghiChuPhanHoi: updated.ghiChuPhanHoi,
+    thoiGianPhanHoi: updated.thoiGianPhanHoi,
+    nguoiPhanHoiEmail: updated.nguoiPhanHoiEmail,
+    thoiGianBaoLanhDao: updated.thoiGianBaoLanhDao,
+  });
+  return updated;
 }
 
 async function emitDispatchBatchEvents(options: {
@@ -229,9 +352,13 @@ export async function dispatchBloodBagsFefo(options: {
   });
 
   if (options.input.emergencyRequestId) {
+    clearEmergencyEscalationTimer(options.input.emergencyRequestId);
     domainEvents.emit('emergency:updated', {
       emergencyId: options.input.emergencyRequestId,
+      hospitalId: options.input.hospitalId,
+      tenBenhVien,
       trangThaiXuLy: 'DISPATCHED',
+      phanHoiKhoMau: 'CON_MAU',
     });
   }
 

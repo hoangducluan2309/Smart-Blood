@@ -4,6 +4,11 @@ export const emergencyIdParamSchema = z.object({
   id: z.string().uuid('Mã lệnh cấp cứu không hợp lệ'),
 });
 
+export const respondEmergencySchema = z.object({
+  stockStatus: z.enum(['CON_MAU', 'HET_MAU']),
+  note: z.string().trim().max(500, 'Ghi chú phản hồi tối đa 500 ký tự').optional(),
+});
+
 export const emergencyAlertSchema = z.object({
   hospitalId: z.string().uuid('hospitalId không hợp lệ').optional(),
   bloodType: z.enum(['A', 'B', 'AB', 'O']),
@@ -101,6 +106,7 @@ export const listDispatchesQuerySchema = z.object({
 });
 
 export type EmergencyAlertInput = z.infer<typeof emergencyAlertSchema>;
+export type RespondEmergencyInput = z.infer<typeof respondEmergencySchema>;
 export type DispatchBloodItemInput = z.infer<typeof dispatchBloodItemSchema>;
 export type DispatchBloodBagsInput = z.infer<typeof dispatchBloodBagsSchema>;
 export type UpdateDispatchInput = z.infer<typeof updateDispatchSchema>;

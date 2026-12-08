@@ -1,4 +1,4 @@
-import { Droplets, Info } from 'lucide-react';
+import { Droplets, Eye, EyeOff, Info } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -42,6 +42,8 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const [identifier, setIdentifier] = useState('');
   const [matKhau, setMatKhau] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [inputsUnlocked, setInputsUnlocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -113,23 +115,46 @@ export function LoginPage() {
           </label>
           <input
             type="text"
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            readOnly={!inputsUnlocked}
+            onFocus={() => setInputsUnlocked(true)}
+            onPointerDown={() => setInputsUnlocked(true)}
             required
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="Email hoặc số CCCD"
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+            placeholder="Nhập Email hoặc số CCCD"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
           />
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Mật khẩu</label>
-          <input
-            type="password"
-            required
-            value={matKhau}
-            onChange={(e) => setMatKhau(e.target.value)}
-            placeholder="Nhập mật khẩu"
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-          />
+          <div className="relative">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              name="password"
+              autoComplete="current-password"
+              readOnly={!inputsUnlocked}
+              onFocus={() => setInputsUnlocked(true)}
+              onPointerDown={() => setInputsUnlocked(true)}
+              required
+              value={matKhau}
+              onChange={(e) => setMatKhau(e.target.value)}
+              placeholder="Nhập mật khẩu"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
         <button
@@ -139,6 +164,10 @@ export function LoginPage() {
         >
           {loading ? 'Đang xác thực...' : 'Đăng nhập'}
         </button>
+
+        <p className="text-[11px] text-slate-500 text-center">
+          Mỗi tab trình duyệt là một phiên độc lập — bạn có thể mở nhiều tab để đăng nhập nhiều tài khoản cùng lúc.
+        </p>
 
         <div className="flex items-center justify-between text-xs pt-2">
           <Link to="/forgot-password" className="text-rose-600 hover:underline font-medium">

@@ -3,6 +3,14 @@ import type { ApiErrorResponse, ApiSuccessResponse } from '../types/api';
 const TOKEN_STORAGE_KEY = 'smartblood_access_token';
 const USER_STORAGE_KEY = 'smartblood_auth_user';
 
+// Xoa du lieu phien cu trong localStorage de moi tab chay doc lap nhu phien an danh
+try {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(USER_STORAGE_KEY);
+} catch {
+  // ignore storage access errors
+}
+
 export class ApiClientError extends Error {
   readonly code: string;
   readonly statusCode: number;
@@ -18,21 +26,27 @@ export class ApiClientError extends Error {
 }
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
 export function setStoredSession(token: string, user: unknown): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+  sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
 }
 
 export function clearStoredSession(): void {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(USER_STORAGE_KEY);
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  sessionStorage.removeItem(USER_STORAGE_KEY);
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(USER_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 export function getStoredUser<T>(): T | null {
-  const raw = localStorage.getItem(USER_STORAGE_KEY);
+  const raw = sessionStorage.getItem(USER_STORAGE_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as T;

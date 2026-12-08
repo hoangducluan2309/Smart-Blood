@@ -1,0 +1,104 @@
+@startuml
+skinparam dpi 190
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam nodesep 16
+skinparam ranksep 38
+
+skinparam actor {
+  BackgroundColor #EFF6FF
+  BorderColor #103E8A
+  FontColor #0F172A
+  FontStyle bold
+}
+
+skinparam usecase {
+  BackgroundColor #F8FAFC
+  BorderColor #103E8A
+  FontColor #0F172A
+  ArrowColor #334155
+}
+
+skinparam rectangle {
+  BorderColor #103E8A
+  BackgroundColor #FFFFFF
+  FontColor #103E8A
+  FontStyle bold
+}
+
+' Hàng trên: 2 nhóm Người hiến máu
+actor "Người hiến máu lần đầu\n(GUEST_DONOR)" as Guest
+actor "Người hiến máu\n(REGISTERED_DONOR)" as Donor
+
+rectangle "Hệ thống Quản lý & Điều phối Hiến máu SmartBlood" {
+  ' Tầng 1: Tiếp nhận & Cổng Người hiến (5 UC)
+  usecase "UC01. Quét QR Check-in\n(Không cần tài khoản)" as UC01
+  usecase "UC02. Tra cứu CCCD + DOB\n(Tuổi 18–60 & 84 ngày)" as UC02
+  usecase "UC03. Theo dõi STT\n(Token / TV Display)" as UC03
+  usecase "UC04. Đặt lịch Online &\nTiến trình y tế realtime" as UC04
+  usecase "UC05. Lịch sử 84 ngày &\nTải PDF Chứng nhận" as UC05
+
+  ' Tầng 2: Sự kiện, Y tế & Kho máu (5 UC)
+  usecase "UC06. Quản lý Sự kiện &\nQR Standee (PNG/SVG/PDF)" as UC06
+  usecase "UC07. Duyệt lịch đăng ký\n(Đơn lẻ / Hàng loạt)" as UC07
+  usecase "UC08. Bàn Y tế 4 bước\n(Khám, Test, Lấy máu)" as UC08
+  usecase "UC09. Kho máu FEFO\n(QUARANTINE → IN_STOCK)" as UC09
+  usecase "UC10. Mở Két máu hiếm\n(OTP / Khẩn cấp 15p)" as UC10
+
+  ' Tầng 3: Điều phối 115, SOS & Quản trị (4 UC)
+  usecase "UC11. Báo động đỏ SOS\n(< 1s, Còi & Header)" as UC11
+  usecase "UC12. Điều phối FEFO\n& Xe cấp cứu 115" as UC12
+  usecase "UC13. Quét QR (/h?s=...)\nĐối chứng & Nhận túi" as UC13
+  usecase "UC14. Dashboard, Tài khoản\n& Nhật ký AuditLogs" as UC14
+}
+
+' Hàng dưới: 3 nhóm Nhân sự & Quản trị
+actor "NV Hội CTĐ\n(RED_CROSS_STAFF)" as RedCross
+actor "Quản trị viên\n(ADMIN)" as Admin
+actor "NV Bệnh viện\n(HOSPITAL_STAFF)" as Hospital
+
+' Quan hệ Use Case tầng 1
+UC01 .right.> UC02 : <<include>>
+UC01 .right.> UC03 : <<extend>>
+
+' Xếp thành 3 tầng gọn gàng (5 / 5 / 4) theo đúng tỷ lệ 16:9
+UC01 -[hidden]down- UC06
+UC02 -[hidden]down- UC07
+UC03 -[hidden]down- UC08
+UC04 -[hidden]down- UC09
+UC05 -[hidden]down- UC10
+
+UC06 -[hidden]down- UC11
+UC07 -[hidden]down- UC12
+UC09 -[hidden]down- UC13
+UC10 -[hidden]down- UC14
+
+' Liên kết nhóm Người hiến (trên xuống)
+Guest --> UC01
+Guest --> UC03
+Donor --> UC01
+Donor --> UC04
+Donor --> UC05
+
+' Liên kết nhóm Nhân sự & Quản trị (dưới lên)
+UC06 <-- RedCross
+UC07 <-- RedCross
+UC08 <-- RedCross
+UC11 <-- RedCross
+UC12 <-- RedCross
+
+UC06 <-- Admin
+UC07 <-- Admin
+UC09 <-- Admin
+UC10 <-- Admin
+UC12 <-- Admin
+UC14 <-- Admin
+
+UC08 <-- Hospital
+UC09 <-- Hospital
+UC10 <-- Hospital
+UC11 <-- Hospital
+UC13 <-- Hospital
+@enduml

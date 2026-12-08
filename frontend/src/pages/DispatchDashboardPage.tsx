@@ -199,6 +199,7 @@ export function DispatchDashboardPage() {
 
     inventorySocket.on('inventory:stock_changed', coalescedRefresh);
     emergencySocket.on('emergency:red_alert', coalescedRefresh);
+    emergencySocket.on('emergency:updated', coalescedRefresh);
     hospitalSocket.on('hospital:bag_received', coalescedRefresh);
 
     return () => {
@@ -508,21 +509,36 @@ export function DispatchDashboardPage() {
                     <span className="text-sm font-semibold text-slate-900">
                       {emergency.patientCaseId}
                     </span>
-                    <Badge
-                      tone={
-                        emergency.trangThai === 'PENDING'
-                          ? 'red'
-                          : emergency.urgencyLevel === 'NGUY_CAP'
-                            ? 'amber'
-                            : 'slate'
-                      }
-                    >
-                      {emergency.trangThai === 'PENDING'
-                        ? 'Chờ xử lý'
-                        : emergency.urgencyLevel === 'NGUY_CAP'
-                          ? 'Nguy cấp'
-                          : 'Đang xử lý'}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {emergency.phanHoiKhoMau === 'CON_MAU' && (
+                        <Badge tone="emerald">Còn máu</Badge>
+                      )}
+                      {emergency.phanHoiKhoMau === 'HET_MAU' && (
+                        <Badge tone="red">Hết máu</Badge>
+                      )}
+                      {!emergency.phanHoiKhoMau && emergency.thoiGianBaoLanhDao && (
+                        <Badge tone="amber">Đã báo lãnh đạo</Badge>
+                      )}
+                      <Badge
+                        tone={
+                          emergency.trangThai === 'PENDING'
+                            ? 'red'
+                            : emergency.trangThai === 'DISPATCHED'
+                              ? 'emerald'
+                              : emergency.urgencyLevel === 'NGUY_CAP'
+                                ? 'amber'
+                                : 'slate'
+                        }
+                      >
+                        {emergency.trangThai === 'PENDING'
+                          ? 'Chờ xử lý'
+                          : emergency.trangThai === 'DISPATCHED'
+                            ? 'Đã xuất xe'
+                            : emergency.trangThai === 'ACKNOWLEDGED'
+                              ? 'Đã phản hồi'
+                              : 'Đang xử lý'}
+                      </Badge>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                     <span>{emergency.tenBenhVien ?? 'Bệnh viện đối tác'}</span>

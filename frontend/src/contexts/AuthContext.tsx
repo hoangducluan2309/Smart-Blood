@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import {
   apiRequest,
@@ -11,8 +11,14 @@ import type { AnyProfile, AuthUser, DonorProfile, HospitalProfile, UserRole } fr
 
 const PROFILE_STORAGE_KEY = 'smartblood_auth_profile';
 
+try {
+  localStorage.removeItem(PROFILE_STORAGE_KEY);
+} catch {
+  // ignore
+}
+
 export function getStoredProfile<T extends AnyProfile>(): T | null {
-  const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+  const raw = sessionStorage.getItem(PROFILE_STORAGE_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as T;
@@ -23,9 +29,9 @@ export function getStoredProfile<T extends AnyProfile>(): T | null {
 
 export function setStoredProfile(profile: AnyProfile | null): void {
   if (profile) {
-    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
   } else {
-    localStorage.removeItem(PROFILE_STORAGE_KEY);
+    sessionStorage.removeItem(PROFILE_STORAGE_KEY);
   }
 }
 
@@ -54,16 +60,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<AuthUser | null>(() => getStoredUser<AuthUser>());
   const [profile, setProfile] = useState<AnyProfile | null>(() => getStoredProfile<AnyProfile>());
-
-  useEffect(() => {
-    const handleStorageChange = () => {
-      setToken(getStoredToken());
-      setUser(getStoredUser<AuthUser>());
-      setProfile(getStoredProfile<AnyProfile>());
-    };
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
 
   const refreshProfile = useCallback(async () => {
     try {
