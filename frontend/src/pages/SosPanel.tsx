@@ -120,14 +120,23 @@ export function SosPanel({
 
   const filteredEmergencies = useMemo(
     () =>
-      emergencies.filter((item) => {
-        if (filterTab === 'PENDING') {
-          return item.trangThaiXuLy === 'PENDING' && !item.phanHoiKhoMau;
-        }
-        if (filterTab === 'CON_MAU') return item.phanHoiKhoMau === 'CON_MAU';
-        if (filterTab === 'HET_MAU') return item.phanHoiKhoMau === 'HET_MAU';
-        return true;
-      }),
+      emergencies
+        .filter((item) => {
+          if (filterTab === 'PENDING') {
+            return item.trangThaiXuLy === 'PENDING' && !item.phanHoiKhoMau;
+          }
+          if (filterTab === 'CON_MAU') return item.phanHoiKhoMau === 'CON_MAU';
+          if (filterTab === 'HET_MAU') return item.phanHoiKhoMau === 'HET_MAU';
+          return true;
+        })
+        .sort((a, b) => {
+          const aPending = a.trangThaiXuLy === 'PENDING' && !a.phanHoiKhoMau ? 0 : 1;
+          const bPending = b.trangThaiXuLy === 'PENDING' && !b.phanHoiKhoMau ? 0 : 1;
+          if (aPending !== bPending) return aPending - bPending;
+          const aTime = parseServerDate(a.createdAt)?.getTime() ?? 0;
+          const bTime = parseServerDate(b.createdAt)?.getTime() ?? 0;
+          return bTime - aTime;
+        }),
     [emergencies, filterTab],
   );
 
@@ -404,19 +413,16 @@ export function SosPanel({
               const remainingMs = Math.max(0, LEADER_ESCALATION_MS - elapsedMs);
               const isClosed =
                 item.trangThaiXuLy === 'COMPLETED' || item.trangThaiXuLy === 'CANCELLED';
+              const isUpdated = Boolean(item.phanHoiKhoMau) || item.trangThaiXuLy !== 'PENDING';
               const isBusy = respondingId === item.id;
 
               return (
                 <div
                   key={item.id}
-                  className={`rounded-xl border p-4 transition ${
-                    item.trangThaiXuLy === 'PENDING' && !item.phanHoiKhoMau
-                      ? 'border-rose-300 bg-rose-50/40'
-                      : item.phanHoiKhoMau === 'CON_MAU'
-                        ? 'border-emerald-200 bg-emerald-50/30'
-                        : item.phanHoiKhoMau === 'HET_MAU'
-                          ? 'border-amber-300 bg-amber-50/40'
-                          : 'border-slate-200 bg-white'
+                  className={`rounded-xl border p-4 transition-all ${
+                    isUpdated
+                      ? 'border-slate-200 bg-slate-50/75 opacity-55 grayscale-[30%] hover:opacity-95 hover:grayscale-0'
+                      : 'border-rose-300 bg-rose-50/45 shadow-xs'
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
