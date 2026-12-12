@@ -3,10 +3,12 @@ import crypto from 'node:crypto';
 import { AppError } from '../../shared/app-error.js';
 import { domainEvents } from '../../shared/domain-events.js';
 import { memoryStore, TTL_POLICIES } from '../../shared/memory-store.js';
+import { isEventExpiredNow } from '../event-qr/event-time.js';
 import { sealRareBloodContactValues } from '../inventory-vault/service.js';
 import {
   callLookupDonorByCccd,
   callSubmitDonorCheckIn,
+  findEventTimingById,
   type LookupDonorRow,
 } from './repository.js';
 import type { LookupCccdInput, SubmitCheckInInput } from './schemas.js';
@@ -113,6 +115,15 @@ async function emitAndSealCheckIn(options: {
 }
 
 export async function submitDonorCheckIn(input: SubmitCheckInInput, ip: string | null = null) {
+  const eventTiming = await findEventTimingById(input.eventId);
+  if (eventTiming && isEventExpiredNow(eventTiming)) {
+    throw new AppError({
+      message: 'Chiến dịch hiến máu này đã quá thời gian tiếp nhận, không thể đăng ký thêm.',
+      statusCode: 409,
+      code: 'EVENT_EXPIRED',
+    });
+  }
+
   const trackingToken = crypto.randomBytes(24).toString('hex');
   const row = await callSubmitDonorCheckIn({ input, trackingToken });
   if (!row.isDuplicateRequest) {

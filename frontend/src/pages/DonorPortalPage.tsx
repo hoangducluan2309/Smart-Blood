@@ -22,6 +22,7 @@ import { Link } from 'react-router-dom';
 import { Alert, Badge, BloodGroupPill, Card } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiDownloadBlob, apiRequest, ApiClientError } from '../lib/api';
+import { formatAccountDisplay, isEventExpired } from '../lib/formatters';
 import { createNamespaceSocket } from '../lib/socket';
 import {
   filterTv2BloodBags,
@@ -175,7 +176,13 @@ export function DonorPortalPage() {
   const [registering, setRegistering] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const hasConnectedOnceRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadData = useCallback(async () => {
     try {
@@ -242,9 +249,10 @@ export function DonorPortalPage() {
       setMyRegistrations((regRes.data ?? []).filter(isTv2CheckIn));
       const scopedEvents = filterTv2Events(evRes.data ?? []);
       setPublicEvents(scopedEvents);
-      if (scopedEvents[0]) {
-        setSelectedEventId(scopedEvents[0].id);
-      }
+      const firstOpenEvent = scopedEvents.find(
+        (ev) => ev.trangThai === 'ACTIVE' && !isEventExpired(ev),
+      );
+      setSelectedEventId(firstOpenEvent ? firstOpenEvent.id : '');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Không thể tải thông tin cá nhân');
     }
@@ -471,6 +479,17 @@ export function DonorPortalPage() {
     ? Math.min(100, Math.round((summary.soNgayDaQua / 84) * 100))
     : 0;
 
+  const sortedPublicEvents = [...publicEvents].sort((a, b) => {
+    const aDisabled = a.trangThai !== 'ACTIVE' || isEventExpired(a, nowMs) ? 1 : 0;
+    const bDisabled = b.trangThai !== 'ACTIVE' || isEventExpired(b, nowMs) ? 1 : 0;
+    return aDisabled - bDisabled;
+  });
+  const selectedEvent = publicEvents.find((ev) => ev.id === selectedEventId) ?? null;
+  const isSelectedEventBlocked =
+    !selectedEvent ||
+    selectedEvent.trangThai !== 'ACTIVE' ||
+    isEventExpired(selectedEvent, nowMs);
+
   const handleRegisterSchedule = async (e: FormEvent) => {
     e.preventDefault();
     if (summary && !summary.duDieuKienHienLai) {
@@ -479,8 +498,16 @@ export function DonorPortalPage() {
       );
       return;
     }
-    if (!selectedEventId) {
-      setModalError('Vui lòng chọn chiến dịch hiến máu');
+    if (!selectedEventId || !selectedEvent) {
+      setModalError('Vui lòng chọn chiến dịch hiến máu còn trong thời gian đăng ký');
+      return;
+    }
+    if (isEventExpired(selectedEvent, nowMs)) {
+      setModalError('Chiến dịch hiến máu này đã quá thời gian đăng ký.');
+      return;
+    }
+    if (selectedEvent.trangThai !== 'ACTIVE') {
+      setModalError('Chiến dịch này hiện chưa mở đăng ký.');
       return;
     }
     setError(null);
@@ -546,7 +573,10 @@ export function DonorPortalPage() {
               <div>
                 <h2 className="font-bold text-slate-900 leading-none">{profile.hoTen}</h2>
                 <span className="text-xs text-slate-500 mt-1 inline-block">
-                  CCCD: <span className="font-mono font-semibold">{profile.cccd}</span> • {user?.email}
+                  CCCD: <span className="font-mono font-semibold">{profile.cccd}</span>
+                  {user?.email && !/^cccd-\d{12}@donor\.smartblood\.local$/i.test(user.email)
+                    ? ` • ${formatAccountDisplay(user.email)}`
+                    : ''}
                 </span>
               </div>
             </div>
@@ -895,9 +925,17 @@ export function DonorPortalPage() {
               <tbody className="divide-y divide-slate-100">
                 {myRegistrations.map((reg) => {
                   const medicalBadge = getMedicalProgressBadge(reg);
+                  const regExpired = isEventExpired(reg, nowMs);
 
                   return (
-                    <tr key={reg.id} className="hover:bg-slate-50/70">
+                    <tr
+                      key={reg.id}
+                      className={
+                        regExpired
+                          ? 'opacity-55 grayscale-[35%] bg-slate-50/60'
+                          : 'hover:bg-slate-50/70'
+                      }
+                    >
                       <td className="py-3 px-3">
                         <div className="font-bold text-slate-900">{reg.tenSuKien}</div>
                         <div className="text-[11px] font-mono text-slate-500">
@@ -965,12 +1003,18 @@ export function DonorPortalPage() {
                       </td>
                       <td className="py-3 px-3 text-right">
                         {reg.trangThaiDuyet === 'DA_DUYET' ? (
-                          <Link
-                            to={`/checkin/${reg.eventId}`}
-                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 shadow-2xs whitespace-nowrap"
-                          >
-                            Check-in ngay <ExternalLink className="h-3 w-3 shrink-0" />
-                          </Link>
+                          regExpired ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-500 cursor-not-allowed whitespace-nowrap">
+                              Đã quá thời gian
+                            </span>
+                          ) : (
+                            <Link
+                              to={`/checkin/${reg.eventId}`}
+                              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 shadow-2xs whitespace-nowrap"
+                            >
+                              Check-in ngay <ExternalLink className="h-3 w-3 shrink-0" />
+                            </Link>
+                          )
                         ) : reg.trangThaiDuyet === 'TU_CHOI' ? (
                           <span className="text-rose-400 text-xs italic">Đã từ chối</span>
                         ) : (
@@ -1062,22 +1106,65 @@ export function DonorPortalPage() {
                 />
               )}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Chọn chiến dịch hiến máu:
                 </label>
-                <select
-                  value={selectedEventId}
-                  onChange={(e) => setSelectedEventId(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium bg-white text-slate-800"
-                >
-                  <option value="">-- Vui lòng chọn chiến dịch --</option>
-                  {publicEvents.map((ev) => (
-                    <option key={ev.id} value={ev.id}>
-                      {ev.tenSuKien} ({ev.ngayToChuc?.slice(0, 10)} tại {ev.diaDiem})
-                    </option>
-                  ))}
-                </select>
+                {sortedPublicEvents.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+                    Hiện chưa có chiến dịch hiến máu nào.
+                  </div>
+                ) : (
+                  <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                    {sortedPublicEvents.map((ev) => {
+                      const expired = isEventExpired(ev, nowMs);
+                      const isInactive = ev.trangThai !== 'ACTIVE';
+                      const blocked = expired || isInactive;
+                      const isSelected = selectedEventId === ev.id && !blocked;
+                      return (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          disabled={blocked}
+                          onClick={() => {
+                            if (blocked) return;
+                            setSelectedEventId(ev.id);
+                            setModalError(null);
+                          }}
+                          className={`w-full rounded-xl border p-3 text-left transition ${
+                            blocked
+                              ? 'border-slate-200 bg-slate-50 opacity-50 grayscale-[45%] cursor-not-allowed'
+                              : isSelected
+                                ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-200 cursor-pointer'
+                                : 'border-slate-200 bg-white hover:border-rose-300 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-xs font-bold text-slate-900">{ev.tenSuKien}</div>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                expired
+                                  ? 'bg-slate-200 text-slate-600'
+                                  : isInactive
+                                    ? 'bg-sky-100 text-sky-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                              }`}
+                            >
+                              {expired
+                                ? 'Đã quá hạn'
+                                : isInactive
+                                  ? 'Chưa mở'
+                                  : 'Đang mở'}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[11px] text-slate-600">
+                            {ev.ngayToChuc?.slice(0, 10)} • {formatEventTime(ev.gioBatDau)} –{' '}
+                            {formatEventTime(ev.gioKetThuc)} • {ev.diaDiem}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1107,7 +1194,11 @@ export function DonorPortalPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={registering || Boolean(summary && !summary.duDieuKienHienLai)}
+                  disabled={
+                    registering ||
+                    isSelectedEventBlocked ||
+                    Boolean(summary && !summary.duDieuKienHienLai)
+                  }
                   className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {registering ? 'Đang gửi đăng ký...' : 'Xác nhận gửi đăng ký'}

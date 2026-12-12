@@ -500,6 +500,7 @@ export async function insertDonorScheduleRegistration(options: {
       | 'NO_DONOR'
       | 'NO_EVENT'
       | 'EVENT_INACTIVE'
+      | 'EVENT_EXPIRED'
       | 'ALREADY_REGISTERED'
       | 'DONATION_INTERVAL_NOT_MET';
     daysSinceLastDonation?: number | null;
@@ -536,7 +537,14 @@ export async function insertDonorScheduleRegistration(options: {
       RETURN;
     END
 
-    DECLARE @EventStatus VARCHAR(20) = (SELECT TOP 1 trangThai FROM dbo.DonationEvents WHERE id = @EventId);
+    DECLARE @EventStatus VARCHAR(20), @EventDate DATE, @EventEndTime TIME(0);
+    SELECT TOP 1
+      @EventStatus = trangThai,
+      @EventDate = ngayToChuc,
+      @EventEndTime = gioKetThuc
+    FROM dbo.DonationEvents
+    WHERE id = @EventId;
+
     IF @EventStatus IS NULL
     BEGIN
       SELECT 'NO_EVENT' AS outcome;
@@ -545,6 +553,12 @@ export async function insertDonorScheduleRegistration(options: {
     IF @EventStatus <> 'ACTIVE'
     BEGIN
       SELECT 'EVENT_INACTIVE' AS outcome;
+      RETURN;
+    END
+    IF DATEADD(SECOND, DATEDIFF(SECOND, 0, ISNULL(@EventEndTime, CAST('23:59:59' AS TIME(0)))), CAST(@EventDate AS DATETIME2(0)))
+       < DATEADD(HOUR, 7, SYSUTCDATETIME())
+    BEGIN
+      SELECT 'EVENT_EXPIRED' AS outcome;
       RETURN;
     END
 
@@ -594,6 +608,13 @@ export async function insertDonorScheduleRegistration(options: {
       message: 'Chiến dịch này hiện không mở đăng ký.',
       statusCode: 409,
       code: 'EVENT_NOT_ACTIVE',
+    });
+  }
+  if (row.outcome === 'EVENT_EXPIRED') {
+    throw new AppError({
+      message: 'Chiến dịch hiến máu này đã quá thời gian đăng ký.',
+      statusCode: 409,
+      code: 'EVENT_EXPIRED',
     });
   }
   if (row.outcome === 'ALREADY_REGISTERED') {

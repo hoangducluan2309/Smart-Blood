@@ -48,6 +48,28 @@ export async function callLookupDonorByCccd(
   return result.recordset[0]!;
 }
 
+export interface EventTimingRow {
+  id: string;
+  trangThai: string;
+  ngayToChuc: Date;
+  gioKetThuc: string | null;
+}
+
+export async function findEventTimingById(eventId: string): Promise<EventTimingRow | null> {
+  const req = mainPool.request();
+  req.input('EventId', sql.UniqueIdentifier, eventId);
+  const result = await req.query<EventTimingRow>(`
+    SELECT TOP 1
+      id,
+      trangThai,
+      ngayToChuc,
+      CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc
+    FROM dbo.DonationEvents
+    WHERE id = @EventId;
+  `);
+  return result.recordset[0] ?? null;
+}
+
 export async function callSubmitDonorCheckIn(options: {
   input: SubmitCheckInInput;
   trackingToken: string;

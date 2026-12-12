@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 
 import { signAccessToken, verifyTokenString } from '../../backend/src/middleware/auth.js';
+import { isEventExpiredNow } from '../../backend/src/modules/event-qr/event-time.js';
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -222,5 +223,29 @@ describe('zod schemas & service OTP guards', () => {
       nhomMauXacNhan: 'INVALID_GROUP',
     });
     assert.equal(invalidGroup.success, false);
+  });
+
+  it('should detect expired donation events accurately in Vietnam timezone (UTC+7)', () => {
+    const fixedNow = Date.parse('2026-12-12T12:00:00+07:00');
+    assert.equal(
+      isEventExpiredNow({ ngayToChuc: '2026-12-11', gioKetThuc: '23:59', trangThai: 'ACTIVE' }, fixedNow),
+      true,
+    );
+    assert.equal(
+      isEventExpiredNow({ ngayToChuc: '2026-12-12', gioKetThuc: '11:30', trangThai: 'ACTIVE' }, fixedNow),
+      true,
+    );
+    assert.equal(
+      isEventExpiredNow({ ngayToChuc: '2026-12-12', gioKetThuc: '12:00', trangThai: 'ACTIVE' }, fixedNow),
+      false,
+    );
+    assert.equal(
+      isEventExpiredNow({ ngayToChuc: '2026-12-12', gioKetThuc: '17:00', trangThai: 'ACTIVE' }, fixedNow),
+      false,
+    );
+    assert.equal(
+      isEventExpiredNow({ ngayToChuc: '2026-12-20', gioKetThuc: '11:30', trangThai: 'COMPLETED' }, fixedNow),
+      true,
+    );
   });
 });

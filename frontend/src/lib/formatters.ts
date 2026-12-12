@@ -56,3 +56,42 @@ export function formatAccountDisplay(email?: string | null): string {
   }
   return email;
 }
+
+const EVENT_TIME_PARTS_REGEX = /(\d{2}):(\d{2})(?::(\d{2}))?/;
+
+export function formatEventTimeShort(value?: string | null): string {
+  if (!value) return '--:--';
+  const match = EVENT_TIME_PARTS_REGEX.exec(value.trim());
+  return match ? `${match[1]}:${match[2]}` : value.slice(0, 5);
+}
+
+export function getEventEndTimestampMs(event: {
+  ngayToChuc?: string | null;
+  gioKetThuc?: string | null;
+}): number | null {
+  if (!event.ngayToChuc) return null;
+  const dateMatch = /^(\d{4}-\d{2}-\d{2})/.exec(event.ngayToChuc.trim());
+  if (!dateMatch) return null;
+  const timeMatch = event.gioKetThuc ? EVENT_TIME_PARTS_REGEX.exec(event.gioKetThuc.trim()) : null;
+  const hh = timeMatch ? timeMatch[1] : '23';
+  const mm = timeMatch ? timeMatch[2] : '59';
+  const ss = timeMatch?.[3] ?? (timeMatch ? '00' : '59');
+  const parsed = Date.parse(`${dateMatch[1]}T${hh}:${mm}:${ss}+07:00`);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function isEventExpired(
+  event: {
+    ngayToChuc?: string | null;
+    gioKetThuc?: string | null;
+    trangThai?: string | null;
+  },
+  nowMs: number = Date.now(),
+): boolean {
+  if (event.trangThai === 'COMPLETED' || event.trangThai === 'CANCELLED') {
+    return true;
+  }
+  const endMs = getEventEndTimestampMs(event);
+  if (endMs === null) return false;
+  return nowMs > endMs;
+}

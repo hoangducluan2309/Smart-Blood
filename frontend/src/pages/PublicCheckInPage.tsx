@@ -20,6 +20,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { Alert, Card, StepBadge } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { formatEventTimeShort, isEventExpired } from '../lib/formatters';
 import { createNamespaceSocket } from '../lib/socket';
 import { filterTv2Events } from '../lib/tv2DataScope';
 import type { DonationEvent } from '../types/api';
@@ -112,6 +113,12 @@ export function PublicCheckInPage() {
   const [liveStep, setLiveStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Load public events on mount
   useEffect(() => {
@@ -125,9 +132,12 @@ export function PublicCheckInPage() {
         if (matched) {
           setCurrentEvent(matched);
         } else if (scopedEvents.length > 0) {
-          const firstActive = scopedEvents.find((e) => e.trangThai === 'ACTIVE') ?? scopedEvents[0];
-          setSelectedEventId(firstActive.id);
-          setCurrentEvent(firstActive);
+          const firstOpenActive =
+            scopedEvents.find((e) => e.trangThai === 'ACTIVE' && !isEventExpired(e)) ??
+            scopedEvents.find((e) => !isEventExpired(e)) ??
+            scopedEvents[0];
+          setSelectedEventId(firstOpenActive.id);
+          setCurrentEvent(firstOpenActive);
         }
       } catch {
         // ignore
@@ -165,10 +175,26 @@ export function PublicCheckInPage() {
     return donorAge >= 18 && donorAge <= 60;
   }, [ngaySinh, donorAge]);
 
+  const isCurrentEventExpired = useMemo(
+    () => (currentEvent ? isEventExpired(currentEvent, nowMs) : false),
+    [currentEvent, nowMs],
+  );
+  const firstOpenEvent = useMemo(
+    () =>
+      eventsList.find((ev) => ev.trangThai === 'ACTIVE' && !isEventExpired(ev, nowMs)) ??
+      eventsList.find((ev) => !isEventExpired(ev, nowMs)) ??
+      null,
+    [eventsList, nowMs],
+  );
+
   // Fast CCCD Lookup
   const handleLookup = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (isCurrentEventExpired) {
+      setError('Chiến dịch hiến máu này đã quá thời gian tiếp nhận, không thể đăng ký thêm.');
+      return;
+    }
     if (cccd.length !== 12) {
       setError('Số CCCD phải bao gồm đúng 12 chữ số theo quy định.');
       return;
@@ -218,6 +244,10 @@ export function PublicCheckInPage() {
 
     if (!selectedEventId) {
       setError('Vui lòng chọn sự kiện hiến máu bạn đang tham gia.');
+      return;
+    }
+    if (currentEvent && isEventExpired(currentEvent, nowMs)) {
+      setError('Chiến dịch hiến máu này đã quá thời gian tiếp nhận, không thể đăng ký thêm.');
       return;
     }
     if (!hoTen.trim() || !ngaySinh || !soDienThoai.trim() || !diaChi.trim()) {
@@ -407,10 +437,40 @@ export function PublicCheckInPage() {
         ) : (
           /* MÀN HÌNH FORM CHECK-IN */
           <div className="space-y-4">
+            {isCurrentEventExpired && currentEvent && (
+              <div className="rounded-xl border border-slate-300 bg-slate-100 p-4 text-xs text-slate-700 space-y-2">
+                <div className="font-bold text-slate-900 flex items-center gap-1.5 text-sm">
+                  <Clock className="h-4 w-4 text-slate-500 shrink-0" />
+                  Sự kiện đã quá thời gian đăng ký
+                </div>
+                <p className="leading-relaxed">
+                  Chiến dịch <strong>{currentEvent.tenSuKien}</strong> đã kết thúc lúc{' '}
+                  <strong>{formatEventTimeShort(currentEvent.gioKetThuc)}</strong> ngày{' '}
+                  <strong>{currentEvent.ngayToChuc?.slice(0, 10)}</strong> nên không còn nhận đăng ký mới.
+                </p>
+                {firstOpenEvent && firstOpenEvent.id !== currentEvent.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedEventId(firstOpenEvent.id);
+                      setCurrentEvent(firstOpenEvent);
+                      setError(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+                  >
+                    Chuyển sang sự kiện đang mở: {firstOpenEvent.tenSuKien}
+                  </button>
+                )}
+              </div>
+            )}
             {error && <Alert tone="error" message={error} />}
 
             {/* BƯỚC 1: TRA CỨU CCCD (MÀN HÌNH ĐẦU TIÊN) */}
-            <Card className="p-5 space-y-4 shadow-sm border-slate-200 bg-white">
+            <Card
+              className={`p-5 space-y-4 shadow-sm border-slate-200 bg-white transition ${
+                isCurrentEventExpired ? 'opacity-50 grayscale-[40%] pointer-events-none select-none' : ''
+              }`}
+            >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2.5">
                   <div className="h-8 w-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-xs shadow-xs">
@@ -467,7 +527,7 @@ export function PublicCheckInPage() {
                 {!lookupDone && (
                   <button
                     type="submit"
-                    disabled={lookingUp || cccd.length !== 12}
+                    disabled={lookingUp || cccd.length !== 12 || isCurrentEventExpired}
                     className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00558F] text-white font-bold py-3 px-4 text-xs sm:text-sm hover:bg-[#004473] disabled:opacity-50 transition cursor-pointer shadow-xs"
                   >
                     <Search className="h-4 w-4" />
@@ -582,11 +642,15 @@ export function PublicCheckInPage() {
                         onChange={(e) => setSelectedEventId(e.target.value)}
                         className="w-full text-xs sm:text-sm rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-bold text-slate-800 focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition"
                       >
-                        {eventsList.map((ev) => (
-                          <option key={ev.id} value={ev.id}>
-                            {ev.tenSuKien} ({ev.diaDiem})
-                          </option>
-                        ))}
+                        {eventsList.map((ev) => {
+                          const expired = isEventExpired(ev, nowMs);
+                          return (
+                            <option key={ev.id} value={ev.id} disabled={expired}>
+                              {ev.tenSuKien} ({ev.diaDiem})
+                              {expired ? ' — [Đã quá thời gian]' : ''}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   ) : (
@@ -840,7 +904,7 @@ export function PublicCheckInPage() {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      disabled={submitting || !isAgeValid}
+                      disabled={submitting || !isAgeValid || isCurrentEventExpired}
                       className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-700 text-white font-extrabold py-3.5 px-6 text-sm hover:from-rose-700 hover:to-rose-800 shadow-lg shadow-rose-600/30 transition disabled:opacity-50 cursor-pointer"
                     >
                       <QrCode className="h-4 w-4" />
