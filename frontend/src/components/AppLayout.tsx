@@ -24,6 +24,8 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, ApiClientError } from '../lib/api';
 import {
+  NOTIFICATION_READ_EVENT,
+  buildSosResponseNotificationId,
   dismissSosBannerIds,
   getDismissedSosBannerIds,
   getReadNotificationIds,
@@ -276,15 +278,12 @@ function toSosResponseNotification(
     phanHoiKhoMau: 'CON_MAU' | 'HET_MAU';
   },
 ): IncomingDeliveryNotification {
-  const normalizedEmergencyId = payload.emergencyId.toLowerCase();
-  const normalizedTime = payload.thoiGianPhanHoi
-    ? (() => {
-        const parsed = new Date(payload.thoiGianPhanHoi);
-        return Number.isNaN(parsed.getTime()) ? payload.thoiGianPhanHoi : parsed.toISOString();
-      })()
-    : '';
   return {
-    dispatchId: `sos-resp-${normalizedEmergencyId}-${payload.phanHoiKhoMau}-${normalizedTime}`,
+    dispatchId: buildSosResponseNotificationId(
+      payload.emergencyId,
+      payload.phanHoiKhoMau,
+      payload.thoiGianPhanHoi,
+    ),
     kind: 'sos_response',
     emergencyId: payload.emergencyId,
     destinationHospitalId: payload.hospitalId ?? '',
@@ -356,9 +355,37 @@ export function AppLayout() {
       setIncomingDeliveries((current) =>
         current.filter((item) => !hiddenSet.has(item.dispatchId.trim().toLowerCase())),
       );
+      setHospitalSosBanner((current) =>
+        current && hiddenSet.has(current.notificationId.trim().toLowerCase()) ? null : current,
+      );
     },
     [user?.userId],
   );
+
+  useEffect(() => {
+    if (!user?.userId) return;
+    const currentUserKey = user.userId.trim().toLowerCase();
+    const syncReadFromStore = () => {
+      const readIds = getReadNotificationIds(user.userId);
+      setIncomingDeliveries((current) =>
+        current.filter((item) => !readIds.has(item.dispatchId.trim().toLowerCase())),
+      );
+      setHospitalSosBanner((current) =>
+        current && readIds.has(current.notificationId.trim().toLowerCase()) ? null : current,
+      );
+    };
+    const handleReadEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId?: string }>).detail;
+      if (detail?.userId && detail.userId !== currentUserKey) return;
+      syncReadFromStore();
+    };
+    window.addEventListener(NOTIFICATION_READ_EVENT, handleReadEvent);
+    window.addEventListener('storage', syncReadFromStore);
+    return () => {
+      window.removeEventListener(NOTIFICATION_READ_EVENT, handleReadEvent);
+      window.removeEventListener('storage', syncReadFromStore);
+    };
+  }, [user?.userId]);
 
   useEffect(() => {
     if (!user || user.vaiTro === 'REGISTERED_DONOR') {

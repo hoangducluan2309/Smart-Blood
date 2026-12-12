@@ -828,7 +828,7 @@ export function HospitalPage() {
     !bagDetail ||
     (xacNhanNhomMau === bagDetail.nhomMau && xacNhanRh === bagDetail.rhFactor);
   const isBagAlreadyReceived = bagDetail?.trangThai === 'HOSPITAL_RECEIVED';
-  const isBagNotReceivable = Boolean(bagDetail) && bagDetail.trangThai !== 'IN_TRANSIT';
+  const isBagNotReceivable = bagDetail !== null && bagDetail.trangThai !== 'IN_TRANSIT';
 
   const currentHospitalName =
     hospitalProfile?.tenBenhVien ||

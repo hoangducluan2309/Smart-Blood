@@ -2,6 +2,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Eye,
   Lock,
   MailWarning,
   RefreshCw,
@@ -9,13 +10,20 @@ import {
   Truck,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Alert, Badge, BloodGroupPill, Card, PaginationControls } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { formatDateTimeVi, formatTimeVi, parseServerDate } from '../lib/formatters';
+import {
+  buildSosCardSeenKey,
+  buildSosResponseNotificationId,
+  getSeenSosCardKeys,
+  markNotificationIdsRead,
+  markSosCardKeysSeen,
+} from '../lib/notificationReadStore';
 import type {
   BloodBagLookupDetail,
   BloodType,
@@ -76,6 +84,44 @@ export function SosPanel({
   const [respondError, setRespondError] = useState<string | null>(null);
   const [respondNotice, setRespondNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [seenCardKeys, setSeenCardKeys] = useState<Set<string>>(() =>
+    getSeenSosCardKeys(user?.userId),
+  );
+
+  useEffect(() => {
+    setSeenCardKeys(getSeenSosCardKeys(user?.userId));
+  }, [user?.userId]);
+
+  const isUnreadForCurrentUser = useCallback(
+    (item: EmergencyRequestRecord): boolean => {
+      if (!isHospitalStaff) return false;
+      const hasResponse = Boolean(item.phanHoiKhoMau) || item.trangThaiXuLy !== 'PENDING';
+      if (!hasResponse) return false;
+      return !seenCardKeys.has(buildSosCardSeenKey(item).toLowerCase());
+    },
+    [isHospitalStaff, seenCardKeys],
+  );
+
+  const handleMarkCardSeen = useCallback(
+    (item: EmergencyRequestRecord) => {
+      if (!isHospitalStaff) return;
+      const hasResponse = Boolean(item.phanHoiKhoMau) || item.trangThaiXuLy !== 'PENDING';
+      if (!hasResponse) return;
+      const seenKey = buildSosCardSeenKey(item);
+      if (seenCardKeys.has(seenKey.toLowerCase())) return;
+      const updated = markSosCardKeysSeen(user?.userId, [seenKey]);
+      setSeenCardKeys(new Set(updated));
+      if (item.phanHoiKhoMau) {
+        const notifId = buildSosResponseNotificationId(
+          item.id,
+          item.phanHoiKhoMau,
+          item.thoiGianPhanHoi,
+        );
+        markNotificationIdsRead(user?.userId, [notifId]);
+      }
+    },
+    [isHospitalStaff, seenCardKeys, user?.userId],
+  );
 
   const hasPendingUnescalated = useMemo(
     () =>
@@ -110,13 +156,15 @@ export function SosPanel({
     let pending = 0;
     let conMau = 0;
     let hetMau = 0;
+    let unreadResponses = 0;
     for (const item of emergencies) {
       if (item.trangThaiXuLy === 'PENDING' && !item.phanHoiKhoMau) pending += 1;
       if (item.phanHoiKhoMau === 'CON_MAU') conMau += 1;
       if (item.phanHoiKhoMau === 'HET_MAU') hetMau += 1;
+      if (isUnreadForCurrentUser(item)) unreadResponses += 1;
     }
-    return { pending, conMau, hetMau };
-  }, [emergencies]);
+    return { pending, conMau, hetMau, unreadResponses };
+  }, [emergencies, isUnreadForCurrentUser]);
 
   const filteredEmergencies = useMemo(
     () =>
@@ -130,6 +178,9 @@ export function SosPanel({
           return true;
         })
         .sort((a, b) => {
+          const aUnread = isUnreadForCurrentUser(a) ? 0 : 1;
+          const bUnread = isUnreadForCurrentUser(b) ? 0 : 1;
+          if (aUnread !== bUnread) return aUnread - bUnread;
           const aPending = a.trangThaiXuLy === 'PENDING' && !a.phanHoiKhoMau ? 0 : 1;
           const bPending = b.trangThaiXuLy === 'PENDING' && !b.phanHoiKhoMau ? 0 : 1;
           if (aPending !== bPending) return aPending - bPending;
@@ -137,7 +188,7 @@ export function SosPanel({
           const bTime = parseServerDate(b.createdAt)?.getTime() ?? 0;
           return bTime - aTime;
         }),
-    [emergencies, filterTab],
+    [emergencies, filterTab, isUnreadForCurrentUser],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredEmergencies.length / SOS_PAGE_SIZE));
@@ -341,8 +392,14 @@ export function SosPanel({
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
               <ShieldAlert className="h-5 w-5 text-rose-600" />
               Theo dõi tin SOS &amp; Phản hồi kho máu
+              {counts.unreadResponses > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 text-xs font-extrabold text-white shadow-xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300 animate-ping" />
+                  {counts.unreadResponses} phản hồi mới
+                </span>
+              )}
               {counts.pending > 0 && (
-                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-extrabold text-white">
+                <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-extrabold text-white">
                   {counts.pending} chờ phản hồi
                 </span>
               )}
@@ -414,16 +471,36 @@ export function SosPanel({
               const isClosed =
                 item.trangThaiXuLy === 'COMPLETED' || item.trangThaiXuLy === 'CANCELLED';
               const isUpdated = Boolean(item.phanHoiKhoMau) || item.trangThaiXuLy !== 'PENDING';
+              const isUnreadResponse = isUnreadForCurrentUser(item);
+              const isSeenByHospital = isHospitalStaff && isUpdated && !isUnreadResponse;
+              const shouldDimCard = isHospitalStaff ? isSeenByHospital : isUpdated;
               const isBusy = respondingId === item.id;
+
+              const cardStyleClass = shouldDimCard
+                ? 'border-slate-200 bg-slate-50/75 opacity-55 grayscale-[30%] hover:opacity-90 hover:grayscale-0'
+                : isUnreadResponse
+                  ? item.phanHoiKhoMau === 'CON_MAU'
+                    ? 'border-2 border-emerald-400 bg-white shadow-sm ring-2 ring-emerald-100 cursor-pointer'
+                    : 'border-2 border-rose-400 bg-white shadow-sm ring-2 ring-rose-100 cursor-pointer'
+                  : 'border-rose-300 bg-rose-50/45 shadow-xs';
 
               return (
                 <div
                   key={item.id}
-                  className={`rounded-xl border p-4 transition-all ${
-                    isUpdated
-                      ? 'border-slate-200 bg-slate-50/75 opacity-55 grayscale-[30%] hover:opacity-95 hover:grayscale-0'
-                      : 'border-rose-300 bg-rose-50/45 shadow-xs'
-                  }`}
+                  onClick={isUnreadResponse ? () => handleMarkCardSeen(item) : undefined}
+                  role={isUnreadResponse ? 'button' : undefined}
+                  tabIndex={isUnreadResponse ? 0 : undefined}
+                  onKeyDown={
+                    isUnreadResponse
+                      ? (event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            handleMarkCardSeen(item);
+                          }
+                        }
+                      : undefined
+                  }
+                  className={`rounded-xl border p-4 transition-all ${cardStyleClass}`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
@@ -450,6 +527,19 @@ export function SosPanel({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {isUnreadResponse && (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleMarkCardSeen(item);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-sky-700 cursor-pointer"
+                        >
+                          <Eye className="h-3 w-3" />
+                          Mới · Bấm đã xem
+                        </button>
+                      )}
                       {item.trangThaiXuLy === 'DISPATCHED' && (
                         <Badge tone="emerald">Đã xuất xe 115</Badge>
                       )}
