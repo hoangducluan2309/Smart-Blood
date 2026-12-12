@@ -22,7 +22,11 @@ import { Link } from 'react-router-dom';
 import { Alert, Badge, BloodGroupPill, Card } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiDownloadBlob, apiRequest, ApiClientError } from '../lib/api';
-import { formatAccountDisplay, isEventExpired } from '../lib/formatters';
+import {
+  computeEffectiveEventStatus,
+  formatAccountDisplay,
+  isEventExpired,
+} from '../lib/formatters';
 import { createNamespaceSocket } from '../lib/socket';
 import {
   filterTv2BloodBags,
@@ -249,9 +253,9 @@ export function DonorPortalPage() {
       setMyRegistrations((regRes.data ?? []).filter(isTv2CheckIn));
       const scopedEvents = filterTv2Events(evRes.data ?? []);
       setPublicEvents(scopedEvents);
-      const firstOpenEvent = scopedEvents.find(
-        (ev) => ev.trangThai === 'ACTIVE' && !isEventExpired(ev),
-      );
+      const firstOpenEvent =
+        scopedEvents.find((ev) => computeEffectiveEventStatus(ev) === 'ACTIVE') ??
+        scopedEvents.find((ev) => computeEffectiveEventStatus(ev) === 'UPCOMING');
       setSelectedEventId(firstOpenEvent ? firstOpenEvent.id : '');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Không thể tải thông tin cá nhân');
@@ -480,15 +484,17 @@ export function DonorPortalPage() {
     : 0;
 
   const sortedPublicEvents = [...publicEvents].sort((a, b) => {
-    const aDisabled = a.trangThai !== 'ACTIVE' || isEventExpired(a, nowMs) ? 1 : 0;
-    const bDisabled = b.trangThai !== 'ACTIVE' || isEventExpired(b, nowMs) ? 1 : 0;
-    return aDisabled - bDisabled;
+    const order = { ACTIVE: 0, UPCOMING: 1, COMPLETED: 2, CANCELLED: 3 };
+    return (
+      order[computeEffectiveEventStatus(a, nowMs)] - order[computeEffectiveEventStatus(b, nowMs)]
+    );
   });
   const selectedEvent = publicEvents.find((ev) => ev.id === selectedEventId) ?? null;
+  const selectedEventStatus = selectedEvent
+    ? computeEffectiveEventStatus(selectedEvent, nowMs)
+    : null;
   const isSelectedEventBlocked =
-    !selectedEvent ||
-    selectedEvent.trangThai !== 'ACTIVE' ||
-    isEventExpired(selectedEvent, nowMs);
+    !selectedEvent || selectedEventStatus === 'COMPLETED' || selectedEventStatus === 'CANCELLED';
 
   const handleRegisterSchedule = async (e: FormEvent) => {
     e.preventDefault();
@@ -502,12 +508,12 @@ export function DonorPortalPage() {
       setModalError('Vui lòng chọn chiến dịch hiến máu còn trong thời gian đăng ký');
       return;
     }
-    if (isEventExpired(selectedEvent, nowMs)) {
-      setModalError('Chiến dịch hiến máu này đã quá thời gian đăng ký.');
+    if (selectedEventStatus === 'CANCELLED') {
+      setModalError('Chiến dịch hiến máu này đã bị hủy.');
       return;
     }
-    if (selectedEvent.trangThai !== 'ACTIVE') {
-      setModalError('Chiến dịch này hiện chưa mở đăng ký.');
+    if (selectedEventStatus === 'COMPLETED') {
+      setModalError('Chiến dịch hiến máu này đã quá thời gian đăng ký.');
       return;
     }
     setError(null);
@@ -954,8 +960,12 @@ export function DonorPortalPage() {
                       <td className="py-3 px-3 text-slate-700 max-w-[200px]">
                         <div className="line-clamp-2">{reg.diaDiem}</div>
                       </td>
-                      <td className="py-3 px-3 font-semibold text-rose-700 whitespace-nowrap">
-                        {reg.luongMauDangKy} ml
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {reg.buocHienTai === 'HOAN_THANH' && reg.theTichThucTe ? (
+                          <span className="font-semibold text-rose-700">{reg.theTichThucTe} ml</span>
+                        ) : (
+                          <span className="text-slate-400 font-medium">---</span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-center">
                         {reg.trangThaiDuyet === 'CHO_DUYET' ? (
@@ -1116,9 +1126,8 @@ export function DonorPortalPage() {
                 ) : (
                   <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
                     {sortedPublicEvents.map((ev) => {
-                      const expired = isEventExpired(ev, nowMs);
-                      const isInactive = ev.trangThai !== 'ACTIVE';
-                      const blocked = expired || isInactive;
+                      const status = computeEffectiveEventStatus(ev, nowMs);
+                      const blocked = status === 'COMPLETED' || status === 'CANCELLED';
                       const isSelected = selectedEventId === ev.id && !blocked;
                       return (
                         <button
@@ -1142,18 +1151,22 @@ export function DonorPortalPage() {
                             <div className="text-xs font-bold text-slate-900">{ev.tenSuKien}</div>
                             <span
                               className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                expired
-                                  ? 'bg-slate-200 text-slate-600'
-                                  : isInactive
-                                    ? 'bg-sky-100 text-sky-700'
-                                    : 'bg-emerald-100 text-emerald-700'
+                                status === 'CANCELLED'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : status === 'COMPLETED'
+                                    ? 'bg-slate-200 text-slate-600'
+                                    : status === 'UPCOMING'
+                                      ? 'bg-sky-100 text-sky-700'
+                                      : 'bg-emerald-100 text-emerald-700'
                               }`}
                             >
-                              {expired
-                                ? 'Đã quá hạn'
-                                : isInactive
-                                  ? 'Chưa mở'
-                                  : 'Đang mở'}
+                              {status === 'CANCELLED'
+                                ? 'Đã hủy'
+                                : status === 'COMPLETED'
+                                  ? 'Đã quá hạn'
+                                  : status === 'UPCOMING'
+                                    ? 'Sắp diễn ra'
+                                    : 'Đang diễn ra'}
                             </span>
                           </div>
                           <div className="mt-1 text-[11px] text-slate-600">

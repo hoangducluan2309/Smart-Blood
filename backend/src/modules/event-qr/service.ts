@@ -9,6 +9,7 @@ import { domainEvents } from '../../shared/domain-events.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
 import { normalizePdfText, registerVietnameseFonts } from '../../shared/pdf-fonts.js';
 import type { EventStatus, PaginationMeta } from '../../types/domain.js';
+import { computeEffectiveEventStatus } from './event-time.js';
 import {
   bulkApproveRegistrations,
   changeEventStatus,
@@ -94,7 +95,16 @@ export async function createDonationEvent(options: {
   ip: string | null;
 }): Promise<EventRow & { checkInUrl: string }> {
   const event = await insertDonationEvent(options);
-  return { ...event, checkInUrl: buildCheckInUrl(event.id) };
+  const effectiveStatus = computeEffectiveEventStatus(event);
+  if (effectiveStatus !== event.trangThai) {
+    await changeEventStatus({
+      eventId: event.id,
+      trangThai: effectiveStatus,
+      updatedBy: options.createdBy,
+      ip: options.ip,
+    });
+  }
+  return { ...event, trangThai: effectiveStatus, checkInUrl: buildCheckInUrl(event.id) };
 }
 
 export async function listDonationEvents(query: ListEventsQuery): Promise<{
@@ -134,7 +144,16 @@ export async function updateEventStatus(options: {
   updatedBy: string;
   ip: string | null;
 }) {
-  return changeEventStatus(options);
+  if (options.trangThai === 'CANCELLED') {
+    return changeEventStatus(options);
+  }
+  const event = await getEventOrThrow(options.eventId);
+  const autoStatus = computeEffectiveEventStatus({
+    ngayToChuc: event.ngayToChuc,
+    gioKetThuc: event.gioKetThuc,
+    trangThai: 'UPCOMING',
+  });
+  return changeEventStatus({ ...options, trangThai: autoStatus });
 }
 
 export async function editDonationEvent(options: {
@@ -143,7 +162,17 @@ export async function editDonationEvent(options: {
   updatedBy: string;
   ip: string | null;
 }): Promise<EventRow> {
-  return updateDonationEvent(options);
+  const event = await updateDonationEvent(options);
+  const effectiveStatus = computeEffectiveEventStatus(event);
+  if (event.trangThai !== 'CANCELLED' && effectiveStatus !== event.trangThai) {
+    await changeEventStatus({
+      eventId: event.id,
+      trangThai: effectiveStatus,
+      updatedBy: options.updatedBy,
+      ip: options.ip,
+    });
+  }
+  return { ...event, trangThai: effectiveStatus };
 }
 
 export async function removeDonationEvent(options: {

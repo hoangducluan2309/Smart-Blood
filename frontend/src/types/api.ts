@@ -104,6 +104,7 @@ export interface DonorRegistrationItem {
   stt: number;
   thoiGianCheckIn: string;
   luongMauDangKy: number;
+  theTichThucTe?: number | null;
   khaiBaoSucKhoe?: string | null;
   buocHienTai: string;
   lyDoTamHoan?: string | null;

@@ -466,7 +466,7 @@ export async function queryMyRegistrations(userId: string): Promise<any[]> {
       c.buocHienTai, c.lyDoTamHoan,
       ISNULL(c.trangThaiDuyet, 'DA_DUYET') AS trangThaiDuyet,
       c.nguoiDuyet, c.thoiGianDuyet, c.ghiChuDuyet, c.thoiGianCheckIn,
-      b.trangThai AS bloodBagStatus, b.maVachTuiMau
+      b.trangThai AS bloodBagStatus, b.maVachTuiMau, b.theTich AS theTichThucTe
     FROM dbo.DonorCheckIns c
     JOIN dbo.Donors d ON c.donorId = d.id
     JOIN dbo.DonationEvents e ON c.eventId = e.id
@@ -550,7 +550,7 @@ export async function insertDonorScheduleRegistration(options: {
       SELECT 'NO_EVENT' AS outcome;
       RETURN;
     END
-    IF @EventStatus <> 'ACTIVE'
+    IF @EventStatus = 'CANCELLED'
     BEGIN
       SELECT 'EVENT_INACTIVE' AS outcome;
       RETURN;
@@ -605,7 +605,7 @@ export async function insertDonorScheduleRegistration(options: {
   }
   if (row.outcome === 'EVENT_INACTIVE') {
     throw new AppError({
-      message: 'Chiến dịch này hiện không mở đăng ký.',
+      message: 'Chiến dịch này đã bị hủy, không thể đăng ký.',
       statusCode: 409,
       code: 'EVENT_NOT_ACTIVE',
     });

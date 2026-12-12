@@ -1,8 +1,8 @@
 import {
   AlertCircle,
+  Ban,
   CalendarCheck,
   CalendarDays,
-  CheckCircle2,
   Clock,
   ExternalLink,
   Heart,
@@ -10,6 +10,7 @@ import {
   Phone,
   Printer,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -25,6 +26,7 @@ import { Link } from 'react-router-dom';
 import { Alert, Badge, BloodGroupPill, Card, PaginationControls } from '../components/ui';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { computeEffectiveEventStatus } from '../lib/formatters';
 import { filterTv2Events, isTv2CheckIn, paginateItems } from '../lib/tv2DataScope';
 import type { DonationEvent, DonorRegistrationItem, EventStatus, PaginationMeta } from '../types/api';
 
@@ -68,6 +70,12 @@ export function ScheduleApprovalPage() {
   const [rejectingItem, setRejectingItem] = useState<DonorRegistrationItem | null>(null);
   const [rejectReason, setRejectReason] = useState('Chưa đủ thời gian hồi phục 84 ngày');
   const [printingTicketItem, setPrintingTicketItem] = useState<DonorRegistrationItem | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const fetchRegistrations = useCallback(async () => {
     setLoading(true);
@@ -206,7 +214,9 @@ export function ScheduleApprovalPage() {
         method: 'PATCH',
         body: { trangThai: newStatus },
       });
-      setNotice(`Đã duyệt chuyển trạng thái chiến dịch thành ${newStatus}`);
+      setNotice(
+        newStatus === 'CANCELLED' ? 'Đã hủy chiến dịch hiến máu' : 'Đã khôi phục chiến dịch hiến máu',
+      );
       await fetchEvents();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Cập nhật trạng thái chiến dịch thất bại');
@@ -449,12 +459,16 @@ export function ScheduleApprovalPage() {
                           </div>
                         </td>
 
-                        {/* Thể tích đăng ký */}
-                        <td className="py-3 px-3">
-                          <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg text-xs">
-                            <Heart className="h-3 w-3 fill-rose-500 text-rose-500" />
-                            {item.luongMauDangKy || 350} ml
-                          </span>
+                        {/* Thể tích thực tế (chỉ hiện sau khi hiến máu xong) */}
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          {item.buocHienTai === 'HOAN_THANH' && item.theTichThucTe ? (
+                            <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg text-xs">
+                              <Heart className="h-3 w-3 fill-rose-500 text-rose-500" />
+                              {item.theTichThucTe} ml
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 font-medium">---</span>
+                          )}
                         </td>
 
                         {/* Chu kỳ 84 ngày */}
@@ -578,10 +592,10 @@ export function ScheduleApprovalPage() {
         <Card className="p-5 space-y-4 shadow-sm">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Duyệt Lịch &amp; Kế Hoạch Tổ Chức Chiến Dịch Hiến Máu
+              Kế Hoạch Tổ Chức Chiến Dịch Hiến Máu
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Hội Chữ Thập Đỏ kích hoạt chiến dịch từ &ldquo;Sắp diễn ra (UPCOMING)&rdquo; sang &ldquo;Đang diễn ra (ACTIVE)&rdquo; để mở cổng đăng ký và bàn tiếp nhận check-in.
+              Trạng thái chiến dịch tự động cập nhật theo mốc thời gian thực tế (Sắp diễn ra → Đang diễn ra → Hoàn thành). Nhân viên có thể hủy chiến dịch tại cột Thao tác nếu thay đổi kế hoạch.
             </p>
           </div>
 
@@ -594,67 +608,97 @@ export function ScheduleApprovalPage() {
                   <th className="py-3 px-3">Địa điểm</th>
                   <th className="py-3 px-3 text-center">Chỉ tiêu</th>
                   <th className="py-3 px-3 text-center">Trạng thái</th>
-                  <th className="py-3 px-3 text-right">Duyệt lịch chiến dịch</th>
+                  <th className="py-3 px-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {paginatedEvents.map((ev) => (
-                  <tr key={ev.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-slate-900">{ev.tenSuKien}</div>
-                      <div className="text-[11px] font-mono text-slate-500">{ev.maSuKien}</div>
-                    </td>
-                    <td className="py-3 px-3 text-slate-700">
-                      <div>{ev.ngayToChuc?.slice(0, 10)}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {ev.gioBatDau?.slice(0, 5)} - {ev.gioKetThuc?.slice(0, 5)}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-slate-700">
-                      <div>{ev.diaDiem}</div>
-                      {ev.diaChiChiTiet && (
-                        <div className="text-[11px] text-slate-500">{ev.diaChiChiTiet}</div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-center font-bold tabular-nums text-slate-900">
-                      {ev.chiTieuSoLuong} túi
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      <Badge tone={ev.trangThai === 'ACTIVE' ? 'emerald' : ev.trangThai === 'UPCOMING' ? 'blue' : 'slate'}>
-                        {ev.trangThai === 'ACTIVE' ? 'Đang diễn ra' : ev.trangThai === 'UPCOMING' ? 'Sắp diễn ra' : ev.trangThai}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {ev.trangThai === 'UPCOMING' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCampaignStatusChange(ev.id, 'ACTIVE')}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer shadow-2xs"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Duyệt mở chiến dịch
-                          </button>
+                {paginatedEvents.map((ev) => {
+                  const effectiveStatus = computeEffectiveEventStatus(ev, nowMs);
+                  return (
+                    <tr key={ev.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">{ev.tenSuKien}</div>
+                        <div className="text-[11px] font-mono text-slate-500">{ev.maSuKien}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        <div>{ev.ngayToChuc?.slice(0, 10)}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {ev.gioBatDau?.slice(0, 5)} - {ev.gioKetThuc?.slice(0, 5)}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        <div>{ev.diaDiem}</div>
+                        {ev.diaChiChiTiet && (
+                          <div className="text-[11px] text-slate-500">{ev.diaChiChiTiet}</div>
                         )}
-                        {ev.trangThai === 'ACTIVE' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCampaignStatusChange(ev.id, 'COMPLETED')}
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer"
-                          >
-                            Đóng chiến dịch
-                          </button>
-                        )}
-                        <Link
-                          to={`/checkin/${ev.id}`}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 border border-rose-200"
+                      </td>
+                      <td className="py-3 px-3 text-center font-bold tabular-nums text-slate-900">
+                        {ev.chiTieuSoLuong} túi
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <Badge
+                          tone={
+                            effectiveStatus === 'ACTIVE'
+                              ? 'emerald'
+                              : effectiveStatus === 'UPCOMING'
+                                ? 'blue'
+                                : effectiveStatus === 'CANCELLED'
+                                  ? 'red'
+                                  : 'slate'
+                          }
                         >
-                          Check-in <ExternalLink className="h-3 w-3" />
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {effectiveStatus === 'ACTIVE'
+                            ? 'Đang diễn ra'
+                            : effectiveStatus === 'UPCOMING'
+                              ? 'Sắp diễn ra'
+                              : effectiveStatus === 'CANCELLED'
+                                ? 'Đã hủy'
+                                : 'Hoàn thành'}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {(effectiveStatus === 'UPCOMING' || effectiveStatus === 'ACTIVE') && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleCampaignStatusChange(ev.id, 'CANCELLED')}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                                Hủy
+                              </button>
+                              <Link
+                                to={`/checkin/${ev.id}`}
+                                className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 border border-rose-200"
+                              >
+                                Check-in <ExternalLink className="h-3 w-3" />
+                              </Link>
+                            </>
+                          )}
+                          {effectiveStatus === 'CANCELLED' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCampaignStatusChange(
+                                  ev.id,
+                                  computeEffectiveEventStatus({ ...ev, trangThai: 'UPCOMING' }, nowMs),
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 cursor-pointer"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Khôi phục
+                            </button>
+                          )}
+                          {effectiveStatus === 'COMPLETED' && (
+                            <span className="text-[11px] text-slate-400 italic">Đã kết thúc</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -20,7 +20,11 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { Alert, Card, StepBadge } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
-import { formatEventTimeShort, isEventExpired } from '../lib/formatters';
+import {
+  computeEffectiveEventStatus,
+  formatEventTimeShort,
+  isEventExpired,
+} from '../lib/formatters';
 import { createNamespaceSocket } from '../lib/socket';
 import { filterTv2Events } from '../lib/tv2DataScope';
 import type { DonationEvent } from '../types/api';
@@ -133,8 +137,8 @@ export function PublicCheckInPage() {
           setCurrentEvent(matched);
         } else if (scopedEvents.length > 0) {
           const firstOpenActive =
-            scopedEvents.find((e) => e.trangThai === 'ACTIVE' && !isEventExpired(e)) ??
-            scopedEvents.find((e) => !isEventExpired(e)) ??
+            scopedEvents.find((e) => computeEffectiveEventStatus(e) === 'ACTIVE') ??
+            scopedEvents.find((e) => computeEffectiveEventStatus(e) === 'UPCOMING') ??
             scopedEvents[0];
           setSelectedEventId(firstOpenActive.id);
           setCurrentEvent(firstOpenActive);

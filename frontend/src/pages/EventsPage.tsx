@@ -1,4 +1,5 @@
 import {
+  Ban,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -7,15 +8,17 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import { Alert, Badge, Card } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiDownloadBlob, apiRequest, ApiClientError } from '../lib/api';
+import { computeEffectiveEventStatus, getTodayVnIsoDate } from '../lib/formatters';
 import { filterTv2Events, isTv2CheckIn, paginateItems } from '../lib/tv2DataScope';
 import type {
   DonationEvent,
@@ -32,6 +35,13 @@ const STATUS_TONE: Record<EventStatus, 'blue' | 'emerald' | 'slate' | 'red'> = {
   CANCELLED: 'red',
 };
 
+const STATUS_LABEL: Record<EventStatus, string> = {
+  UPCOMING: 'UPCOMING · Sắp diễn ra',
+  ACTIVE: 'ACTIVE · Đang diễn ra',
+  COMPLETED: 'COMPLETED · Hoàn thành',
+  CANCELLED: 'CANCELLED · Đã hủy',
+};
+
 interface EventFormState {
   tenSuKien: string;
   diaDiem: string;
@@ -41,10 +51,6 @@ interface EventFormState {
   gioKetThuc: string;
   chiTieuSoLuong: number;
   ghiChu: string;
-}
-
-function getTodayVnIsoDate(): string {
-  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 function createEmptyEventForm(): EventFormState {
@@ -185,18 +191,11 @@ function getPublicQrBaseUrl(): string {
 
 export function EventsPage() {
   const { user } = useAuth();
-  const [events, setEvents] = useState<DonationEvent[]>([]);
-  const [pagination, setPagination] = useState<PaginationMeta | null>(null);
+  const [allEvents, setAllEvents] = useState<DonationEvent[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState<'10' | '20' | '50' | 'all'>('20');
   const [statusFilter, setStatusFilter] = useState('');
-  const [statusCounts, setStatusCounts] = useState({
-    ALL: 0,
-    ACTIVE: 0,
-    UPCOMING: 0,
-    COMPLETED: 0,
-    CANCELLED: 0,
-  });
   const [search, setSearch] = useState('');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [sortBy, setSortBy] = useState<'createdAt' | 'ngayToChuc'>('createdAt');
@@ -208,6 +207,8 @@ export function EventsPage() {
   const [editForm, setEditForm] = useState<EventFormState>(createEmptyEventForm);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [cancellingEvent, setCancellingEvent] = useState<DonationEvent | null>(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<DonationEvent | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -215,6 +216,11 @@ export function EventsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const canManageEvents = user?.vaiTro === 'ADMIN' || user?.vaiTro === 'RED_CROSS_STAFF';
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const fetchEvents = useCallback(async () => {
     setLoading(true);
@@ -228,36 +234,58 @@ export function EventsPage() {
           sortBy,
         },
       });
-      const scopedEvents = filterTv2Events(res.data);
-      setStatusCounts({
-        ALL: scopedEvents.length,
-        ACTIVE: scopedEvents.filter((event) => event.trangThai === 'ACTIVE').length,
-        UPCOMING: scopedEvents.filter((event) => event.trangThai === 'UPCOMING').length,
-        COMPLETED: scopedEvents.filter((event) => event.trangThai === 'COMPLETED').length,
-        CANCELLED: scopedEvents.filter((event) => event.trangThai === 'CANCELLED').length,
-      });
-      const filteredEvents = statusFilter
-        ? scopedEvents.filter((event) => event.trangThai === statusFilter)
-        : scopedEvents;
-      const result = paginateItems(filteredEvents, page, limit);
-      setEvents(result.items);
-      setPagination({
-        page: result.page,
-        limit: result.limit,
-        total: result.total,
-        totalPages: result.totalPages,
-      });
-      if (result.page !== page) setPage(result.page);
+      setAllEvents(filterTv2Events(res.data));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Không thể tải danh sách sự kiện');
     } finally {
       setLoading(false);
     }
-  }, [page, limit, statusFilter, search, sortOrder, sortBy]);
+  }, [search, sortOrder, sortBy]);
 
   useEffect(() => {
     void fetchEvents();
   }, [fetchEvents]);
+
+  const eventsWithAutoStatus = useMemo(
+    () =>
+      allEvents.map((ev) => ({
+        ...ev,
+        trangThai: computeEffectiveEventStatus(ev, nowMs),
+      })),
+    [allEvents, nowMs],
+  );
+
+  const statusCounts = useMemo(
+    () => ({
+      ALL: eventsWithAutoStatus.length,
+      ACTIVE: eventsWithAutoStatus.filter((event) => event.trangThai === 'ACTIVE').length,
+      UPCOMING: eventsWithAutoStatus.filter((event) => event.trangThai === 'UPCOMING').length,
+      COMPLETED: eventsWithAutoStatus.filter((event) => event.trangThai === 'COMPLETED').length,
+      CANCELLED: eventsWithAutoStatus.filter((event) => event.trangThai === 'CANCELLED').length,
+    }),
+    [eventsWithAutoStatus],
+  );
+
+  const paginatedResult = useMemo(() => {
+    const filteredEvents = statusFilter
+      ? eventsWithAutoStatus.filter((event) => event.trangThai === statusFilter)
+      : eventsWithAutoStatus;
+    return paginateItems(filteredEvents, page, limit);
+  }, [eventsWithAutoStatus, statusFilter, page, limit]);
+
+  const events = paginatedResult.items;
+  const pagination: PaginationMeta = {
+    page: paginatedResult.page,
+    limit: paginatedResult.limit,
+    total: paginatedResult.total,
+    totalPages: paginatedResult.totalPages,
+  };
+
+  useEffect(() => {
+    if (paginatedResult.page !== page) {
+      setPage(paginatedResult.page);
+    }
+  }, [paginatedResult.page, page]);
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -414,16 +442,43 @@ export function EventsPage() {
     }
   };
 
-  const handleStatusChange = async (eventId: string, trangThai: EventStatus) => {
+  const handleConfirmCancelEvent = async () => {
+    if (!cancellingEvent) return;
+    setError(null);
+    setNotice(null);
+    setUpdatingStatusId(cancellingEvent.id);
     try {
-      await apiRequest(`/api/v1/events/${eventId}/status`, {
+      await apiRequest(`/api/v1/events/${cancellingEvent.id}/status`, {
         method: 'PATCH',
-        body: { trangThai },
+        body: { trangThai: 'CANCELLED' },
       });
-      setNotice('Đã cập nhật trạng thái sự kiện');
+      setNotice(`Đã hủy sự kiện ${cancellingEvent.maSuKien}`);
+      setCancellingEvent(null);
       await fetchEvents();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Cập nhật trạng thái thất bại');
+      setError(err instanceof ApiClientError ? err.message : 'Hủy sự kiện thất bại');
+      setCancellingEvent(null);
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
+  const handleRestoreEvent = async (ev: DonationEvent) => {
+    setError(null);
+    setNotice(null);
+    setUpdatingStatusId(ev.id);
+    try {
+      const restoredStatus = computeEffectiveEventStatus({ ...ev, trangThai: 'UPCOMING' }, nowMs);
+      await apiRequest(`/api/v1/events/${ev.id}/status`, {
+        method: 'PATCH',
+        body: { trangThai: restoredStatus },
+      });
+      setNotice(`Đã khôi phục sự kiện ${ev.maSuKien}`);
+      await fetchEvents();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Khôi phục sự kiện thất bại');
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -680,24 +735,8 @@ export function EventsPage() {
                       </div>
                       <div className="text-xs text-slate-500">{ev.diaDiem}</div>
                     </td>
-                    <td className="py-3.5 pr-4">
-                      <Badge tone={STATUS_TONE[ev.trangThai]}>{ev.trangThai}</Badge>
-                      {(user?.vaiTro === 'ADMIN' || user?.vaiTro === 'RED_CROSS_STAFF') && (
-                        <select
-                          aria-label="Đổi trạng thái"
-                          value={ev.trangThai}
-                          onChange={(e) =>
-                            void handleStatusChange(ev.id, e.target.value as EventStatus)
-                          }
-                          className="ml-2 rounded-lg border border-slate-200 px-2 py-0.5 text-xs bg-white font-medium"
-                          title="Duyệt lịch & Đổi trạng thái sự kiện"
-                        >
-                          <option value="UPCOMING">UPCOMING (Sắp diễn ra)</option>
-                          <option value="ACTIVE">ACTIVE (Đang diễn ra)</option>
-                          <option value="COMPLETED">COMPLETED (Hoàn thành)</option>
-                          <option value="CANCELLED">CANCELLED (Hủy)</option>
-                        </select>
-                      )}
+                    <td className="py-3.5 pr-4 whitespace-nowrap">
+                      <Badge tone={STATUS_TONE[ev.trangThai]}>{STATUS_LABEL[ev.trangThai]}</Badge>
                     </td>
                     <td className="py-3.5 pr-4 min-w-[145px] whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
@@ -741,6 +780,30 @@ export function EventsPage() {
                               <Pencil className="h-3.5 w-3.5" />
                               Sửa
                             </button>
+                            {(ev.trangThai === 'UPCOMING' || ev.trangThai === 'ACTIVE') && (
+                              <button
+                                type="button"
+                                disabled={updatingStatusId === ev.id}
+                                onClick={() => setCancellingEvent(ev)}
+                                aria-label={`Hủy sự kiện ${ev.maSuKien}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                                Hủy
+                              </button>
+                            )}
+                            {ev.trangThai === 'CANCELLED' && (
+                              <button
+                                type="button"
+                                disabled={updatingStatusId === ev.id}
+                                onClick={() => void handleRestoreEvent(ev)}
+                                aria-label={`Khôi phục sự kiện ${ev.maSuKien}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50 cursor-pointer"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Khôi phục
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setDeletingEvent(ev)}
@@ -924,6 +987,48 @@ export function EventsPage() {
         </div>
       )}
 
+      {cancellingEvent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-event-title"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
+            <h2 id="cancel-event-title" className="text-lg font-bold text-slate-900">
+              Xác nhận hủy sự kiện
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Bạn có chắc chắn muốn hủy sự kiện{' '}
+              <span className="font-semibold text-slate-900">{cancellingEvent.tenSuKien}</span> (
+              <span className="font-mono text-xs">{cancellingEvent.maSuKien}</span>)?
+            </p>
+            <p className="mt-2 text-xs text-slate-500">
+              Sự kiện sau khi hủy sẽ ngừng tiếp nhận đăng ký và check-in. Bạn vẫn có thể bấm Khôi
+              phục lại nếu cần.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={updatingStatusId === cancellingEvent.id}
+                onClick={() => setCancellingEvent(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                disabled={updatingStatusId === cancellingEvent.id}
+                onClick={() => void handleConfirmCancelEvent()}
+                className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+              >
+                {updatingStatusId === cancellingEvent.id ? 'Đang hủy...' : 'Xác nhận hủy'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {deletingEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
           <div
@@ -942,7 +1047,7 @@ export function EventsPage() {
             </p>
             <p className="mt-2 text-xs text-slate-500">
               Lưu ý: Chỉ xóa được sự kiện chưa có người check-in. Nếu đã có hồ sơ tiếp nhận, hãy
-              chuyển trạng thái sang CANCELLED.
+              dùng nút Hủy ở cột Thao tác.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button

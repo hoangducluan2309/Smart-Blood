@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 
 import { signAccessToken, verifyTokenString } from '../../backend/src/middleware/auth.js';
-import { isEventExpiredNow } from '../../backend/src/modules/event-qr/event-time.js';
+import {
+  computeEffectiveEventStatus,
+  isEventExpiredNow,
+} from '../../backend/src/modules/event-qr/event-time.js';
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -246,6 +249,34 @@ describe('zod schemas & service OTP guards', () => {
     assert.equal(
       isEventExpiredNow({ ngayToChuc: '2026-12-20', gioKetThuc: '11:30', trangThai: 'COMPLETED' }, fixedNow),
       true,
+    );
+  });
+
+  it('should compute effective event status automatically from current VN date/time', () => {
+    const fixedNow = Date.parse('2026-12-12T12:00:00+07:00');
+    assert.equal(
+      computeEffectiveEventStatus({ ngayToChuc: '2026-12-13', gioKetThuc: '11:30', trangThai: 'ACTIVE' }, fixedNow),
+      'UPCOMING',
+    );
+    assert.equal(
+      computeEffectiveEventStatus({ ngayToChuc: '2026-12-12', gioKetThuc: '17:00', trangThai: 'UPCOMING' }, fixedNow),
+      'ACTIVE',
+    );
+    assert.equal(
+      computeEffectiveEventStatus({ ngayToChuc: '2026-12-12', gioKetThuc: '12:00', trangThai: 'UPCOMING' }, fixedNow),
+      'ACTIVE',
+    );
+    assert.equal(
+      computeEffectiveEventStatus({ ngayToChuc: '2026-12-12', gioKetThuc: '11:30', trangThai: 'ACTIVE' }, fixedNow),
+      'COMPLETED',
+    );
+    assert.equal(
+      computeEffectiveEventStatus({ ngayToChuc: '2026-12-11', gioKetThuc: '23:59', trangThai: 'ACTIVE' }, fixedNow),
+      'COMPLETED',
+    );
+    assert.equal(
+      computeEffectiveEventStatus({ ngayToChuc: '2026-12-13', gioKetThuc: '17:00', trangThai: 'CANCELLED' }, fixedNow),
+      'CANCELLED',
     );
   });
 });

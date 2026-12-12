@@ -1,10 +1,17 @@
+import type { EventStatus } from '../../types/domain.js';
+
 const VIETNAM_OFFSET = '+07:00';
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 const TIME_PARTS_REGEX = /(\d{2}):(\d{2})(?::(\d{2}))?/;
 
 export interface EventTimingLike {
   ngayToChuc?: Date | string | null;
   gioKetThuc?: Date | string | null;
   trangThai?: string | null;
+}
+
+export function getTodayVnIsoDate(nowMs: number = Date.now()): string {
+  return new Date(nowMs + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 function extractIsoDate(value?: Date | string | null): string | null {
@@ -38,6 +45,38 @@ export function getEventEndTimestampMs(event: EventTimingLike): number | null {
   const timePart = extractTimeHms(event.gioKetThuc);
   const parsed = Date.parse(`${datePart}T${timePart}${VIETNAM_OFFSET}`);
   return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function computeEffectiveEventStatus(
+  event: EventTimingLike,
+  nowMs: number = Date.now(),
+): EventStatus {
+  if (event.trangThai === 'CANCELLED') {
+    return 'CANCELLED';
+  }
+  const eventDate = extractIsoDate(event.ngayToChuc);
+  if (!eventDate) {
+    if (
+      event.trangThai === 'UPCOMING' ||
+      event.trangThai === 'ACTIVE' ||
+      event.trangThai === 'COMPLETED'
+    ) {
+      return event.trangThai;
+    }
+    return 'UPCOMING';
+  }
+  const todayVn = getTodayVnIsoDate(nowMs);
+  if (todayVn < eventDate) {
+    return 'UPCOMING';
+  }
+  if (todayVn > eventDate) {
+    return 'COMPLETED';
+  }
+  const endMs = getEventEndTimestampMs(event);
+  if (endMs !== null && nowMs > endMs) {
+    return 'COMPLETED';
+  }
+  return 'ACTIVE';
 }
 
 export function isEventExpiredNow(event: EventTimingLike, nowMs: number = Date.now()): boolean {

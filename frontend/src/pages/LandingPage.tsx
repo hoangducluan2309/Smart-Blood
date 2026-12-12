@@ -22,7 +22,7 @@ import { Footer } from '../components/Footer';
 import { HeaderNav } from '../components/HeaderNav';
 import { Badge, Card } from '../components/ui';
 import { apiRequest } from '../lib/api';
-import { formatEventTimeShort, isEventExpired } from '../lib/formatters';
+import { computeEffectiveEventStatus, formatEventTimeShort } from '../lib/formatters';
 import { filterTv2Events } from '../lib/tv2DataScope';
 import type { DonationEvent } from '../types/api';
 
@@ -298,9 +298,16 @@ export function LandingPage() {
           ) : (
             <div className="grid gap-5 md:grid-cols-2">
               {[...events]
-                .sort((a, b) => Number(isEventExpired(a, nowMs)) - Number(isEventExpired(b, nowMs)))
+                .sort((a, b) => {
+                  const order = { ACTIVE: 0, UPCOMING: 1, COMPLETED: 2, CANCELLED: 3 };
+                  return (
+                    order[computeEffectiveEventStatus(a, nowMs)] -
+                    order[computeEffectiveEventStatus(b, nowMs)]
+                  );
+                })
                 .map((ev) => {
-                  const expired = isEventExpired(ev, nowMs);
+                  const status = computeEffectiveEventStatus(ev, nowMs);
+                  const expired = status === 'COMPLETED' || status === 'CANCELLED';
                   return (
                     <Card
                       key={ev.id}
@@ -329,14 +336,14 @@ export function LandingPage() {
                             tone={
                               expired
                                 ? 'slate'
-                                : ev.trangThai === 'ACTIVE'
+                                : status === 'ACTIVE'
                                   ? 'emerald'
                                   : 'blue'
                             }
                           >
                             {expired
                               ? 'Đã quá hạn'
-                              : ev.trangThai === 'ACTIVE'
+                              : status === 'ACTIVE'
                                 ? 'Đang diễn ra'
                                 : 'Sắp diễn ra'}
                           </Badge>

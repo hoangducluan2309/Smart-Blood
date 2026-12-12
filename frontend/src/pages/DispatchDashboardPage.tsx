@@ -450,7 +450,7 @@ export function DispatchDashboardPage() {
               items={waitingForExam}
               tone="sky"
               loading={queueLoading}
-              renderDetail={(item) => `${item.luongMauDangKy} ml`}
+              renderDetail={() => 'Chờ khám lâm sàng'}
             />
             <QueueColumn
               title="Chờ xét nghiệm"

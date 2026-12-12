@@ -58,6 +58,13 @@ export function formatAccountDisplay(email?: string | null): string {
 }
 
 const EVENT_TIME_PARTS_REGEX = /(\d{2}):(\d{2})(?::(\d{2}))?/;
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export type EffectiveEventStatus = 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+
+export function getTodayVnIsoDate(nowMs: number = Date.now()): string {
+  return new Date(nowMs + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
+}
 
 export function formatEventTimeShort(value?: string | null): string {
   if (!value) return '--:--';
@@ -80,6 +87,43 @@ export function getEventEndTimestampMs(event: {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
+export function computeEffectiveEventStatus(
+  event: {
+    ngayToChuc?: string | null;
+    gioKetThuc?: string | null;
+    trangThai?: string | null;
+  },
+  nowMs: number = Date.now(),
+): EffectiveEventStatus {
+  if (event.trangThai === 'CANCELLED') {
+    return 'CANCELLED';
+  }
+  const dateMatch = event.ngayToChuc ? /^(\d{4}-\d{2}-\d{2})/.exec(event.ngayToChuc.trim()) : null;
+  if (!dateMatch) {
+    if (
+      event.trangThai === 'UPCOMING' ||
+      event.trangThai === 'ACTIVE' ||
+      event.trangThai === 'COMPLETED'
+    ) {
+      return event.trangThai;
+    }
+    return 'UPCOMING';
+  }
+  const eventDate = dateMatch[1];
+  const todayVn = getTodayVnIsoDate(nowMs);
+  if (todayVn < eventDate) {
+    return 'UPCOMING';
+  }
+  if (todayVn > eventDate) {
+    return 'COMPLETED';
+  }
+  const endMs = getEventEndTimestampMs(event);
+  if (endMs !== null && nowMs > endMs) {
+    return 'COMPLETED';
+  }
+  return 'ACTIVE';
+}
+
 export function isEventExpired(
   event: {
     ngayToChuc?: string | null;
@@ -88,10 +132,6 @@ export function isEventExpired(
   },
   nowMs: number = Date.now(),
 ): boolean {
-  if (event.trangThai === 'COMPLETED' || event.trangThai === 'CANCELLED') {
-    return true;
-  }
-  const endMs = getEventEndTimestampMs(event);
-  if (endMs === null) return false;
-  return nowMs > endMs;
+  const status = computeEffectiveEventStatus(event, nowMs);
+  return status === 'COMPLETED' || status === 'CANCELLED';
 }

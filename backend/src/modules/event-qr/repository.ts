@@ -36,8 +36,28 @@ export interface EventProgressRow {
   trangThai: EventStatus;
 }
 
+function effectiveEventStatusSql(alias = ''): string {
+  const p = alias ? `${alias}.` : '';
+  return `
+    CASE
+      WHEN ${p}trangThai = 'CANCELLED' THEN 'CANCELLED'
+      WHEN CAST(${p}ngayToChuc AS DATE) > CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) THEN 'UPCOMING'
+      WHEN CAST(${p}ngayToChuc AS DATE) < CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE)
+        OR DATEADD(
+             SECOND,
+             DATEDIFF(SECOND, 0, ISNULL(${p}gioKetThuc, CAST('23:59:59' AS TIME(0)))),
+             CAST(${p}ngayToChuc AS DATETIME2(0))
+           ) < DATEADD(HOUR, 7, SYSUTCDATETIME())
+        THEN 'COMPLETED'
+      ELSE 'ACTIVE'
+    END
+  `;
+}
+
+const EFFECTIVE_STATUS_EXPR = effectiveEventStatusSql();
+
 const EVENT_WHERE_CLAUSE = `
-  WHERE (@TrangThai IS NULL OR trangThai = @TrangThai)
+  WHERE (@TrangThai IS NULL OR (${EFFECTIVE_STATUS_EXPR}) = @TrangThai)
     AND (@Search IS NULL OR tenSuKien LIKE @Search
       OR diaDiem LIKE @Search OR maSuKien LIKE @Search)
 `;
@@ -125,7 +145,8 @@ export async function queryEvents(query: ListEventsQuery): Promise<{
     SELECT id, maSuKien, tenSuKien, diaDiem, diaChiChiTiet, ngayToChuc,
       CONVERT(VARCHAR(8), gioBatDau, 108) AS gioBatDau,
       CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc,
-      chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu, trangThai, createdAt
+      chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu,
+      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt
     FROM dbo.DonationEvents ${EVENT_WHERE_CLAUSE}
     ${orderByClause} ${limitClause};
   `);
@@ -138,10 +159,17 @@ export async function queryPublicEvents(): Promise<EventRow[]> {
     SELECT id, maSuKien, tenSuKien, diaDiem, diaChiChiTiet, ngayToChuc,
       CONVERT(VARCHAR(8), gioBatDau, 108) AS gioBatDau,
       CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc,
-      chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu, trangThai, createdAt
+      chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu,
+      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt
     FROM dbo.DonationEvents
-    WHERE trangThai IN ('ACTIVE', 'UPCOMING')
-    ORDER BY CASE WHEN trangThai = 'ACTIVE' THEN 0 ELSE 1 END, createdAt DESC;
+    WHERE trangThai <> 'CANCELLED'
+    ORDER BY
+      CASE (${EFFECTIVE_STATUS_EXPR})
+        WHEN 'ACTIVE' THEN 0
+        WHEN 'UPCOMING' THEN 1
+        ELSE 2
+      END,
+      createdAt DESC;
   `);
   return rowsResult.recordset;
 }
@@ -153,7 +181,8 @@ export async function findEventById(eventId: string): Promise<EventRow | null> {
     SELECT id, maSuKien, tenSuKien, diaDiem, diaChiChiTiet, ngayToChuc,
       CONVERT(VARCHAR(8), gioBatDau, 108) AS gioBatDau,
       CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc,
-      chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu, trangThai, createdAt
+      chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu,
+      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt
     FROM dbo.DonationEvents WHERE id = @EventId;
   `);
   return result.recordset[0] ?? null;
@@ -164,12 +193,13 @@ export async function findEventProgress(eventId: string): Promise<EventProgressR
   req.input('EventId', sql.UniqueIdentifier, eventId);
   const result = await req.query<EventProgressRow>(`
     SELECT e.id, e.maSuKien, e.tenSuKien, e.chiTieuSoLuong,
-      e.soLuongThucTe, e.trangThai, COUNT(c.id) AS soLuongDangKy
+      e.soLuongThucTe, (${effectiveEventStatusSql('e')}) AS trangThai,
+      COUNT(c.id) AS soLuongDangKy
     FROM dbo.DonationEvents e
     LEFT JOIN dbo.DonorCheckIns c ON c.eventId = e.id
     WHERE e.id = @EventId
     GROUP BY e.id, e.maSuKien, e.tenSuKien,
-      e.chiTieuSoLuong, e.soLuongThucTe, e.trangThai;
+      e.chiTieuSoLuong, e.soLuongThucTe, e.trangThai, e.ngayToChuc, e.gioKetThuc;
   `);
   return result.recordset[0] ?? null;
 }
@@ -205,6 +235,7 @@ export interface DonorRegistrationRow {
   stt: number;
   thoiGianCheckIn: Date;
   luongMauDangKy: number;
+  theTichThucTe: number | null;
   khaiBaoSucKhoe: string | null;
   buocHienTai: string;
   lyDoTamHoan: string | null;
@@ -265,7 +296,8 @@ export async function queryDonorRegistrations(query: {
   const dataRes = await dataReq.query<any>(`
     SELECT
       c.id, c.eventId, e.maSuKien, e.tenSuKien, e.diaDiem, e.ngayToChuc,
-      c.donorId, c.stt, c.thoiGianCheckIn, c.luongMauDangKy, c.khaiBaoSucKhoe,
+      c.donorId, c.stt, c.thoiGianCheckIn, c.luongMauDangKy, b.theTich AS theTichThucTe,
+      c.khaiBaoSucKhoe,
       c.buocHienTai, c.lyDoTamHoan,
       d.hoTen, d.cccd, d.soDienThoai, d.nhomMau, d.rhFactor,
       ISNULL(c.trangThaiDuyet, 'DA_DUYET') AS trangThaiDuyet,
@@ -274,6 +306,7 @@ export async function queryDonorRegistrations(query: {
     FROM dbo.DonorCheckIns c
     JOIN dbo.DonationEvents e ON c.eventId = e.id
     JOIN dbo.Donors d ON c.donorId = d.id
+    LEFT JOIN dbo.BloodBags b ON b.checkInId = c.id
     ${whereClause}
     ORDER BY CASE WHEN ISNULL(c.trangThaiDuyet, 'DA_DUYET') = 'CHO_DUYET' THEN 0 ELSE 1 END, c.thoiGianCheckIn DESC
     ${limitClause};
