@@ -23,6 +23,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { formatAccountDisplay } from '../lib/formatters';
 import {
   NOTIFICATION_READ_EVENT,
   buildSosResponseNotificationId,
@@ -900,7 +901,9 @@ export function AppLayout() {
 
         {user && (
           <div className={`${mobileNavOpen ? 'block' : 'hidden'} md:block p-3 border-t border-slate-200 bg-[#F8FAFC]`}>
-            <div className="text-xs font-bold text-slate-900 truncate">{user.email}</div>
+            <div className="text-xs font-bold text-slate-900 truncate">
+              {formatAccountDisplay(user.email)}
+            </div>
             <div className="text-[11px] text-slate-600 mt-0.5 flex items-center gap-1.5 flex-wrap">
               <span>{ROLE_LABELS[user.vaiTro]}</span>
               {user.laNguoiPheDuyet && (

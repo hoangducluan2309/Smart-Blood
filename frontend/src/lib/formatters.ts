@@ -45,3 +45,14 @@ export function formatDateVi(value?: string | Date | null, fallback = '—'): st
 export function formatNumberVi(value: number): string {
   return value.toLocaleString('vi-VN');
 }
+
+const INTERNAL_DONOR_EMAIL_REGEX = /^cccd-(\d{12})@donor\.smartblood\.local$/i;
+
+export function formatAccountDisplay(email?: string | null): string {
+  if (!email) return '';
+  const match = INTERNAL_DONOR_EMAIL_REGEX.exec(email.trim());
+  if (match) {
+    return `CCCD: ${match[1]}`;
+  }
+  return email;
+}

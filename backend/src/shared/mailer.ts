@@ -25,6 +25,15 @@ function createTransporter(): nodemailer.Transporter | null {
 }
 
 export async function sendEmail(input: SendMailInput): Promise<void> {
+  const recipient = input.to.trim().toLowerCase();
+  if (!recipient || recipient.endsWith('.local')) {
+    logger.info('Bo qua gui email toi dia chi noi bo khong co email thuc', {
+      event: 'mailer.skip_placeholder',
+      subject: input.subject,
+    });
+    return;
+  }
+
   const transporter = createTransporter();
   if (!transporter) {
     logger.warn('SMTP chua cau hinh; bo qua gui email thuc te', {

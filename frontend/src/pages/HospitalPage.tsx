@@ -1060,9 +1060,6 @@ export function HospitalPage() {
               </p>
             </div>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
-            Khép kín vòng lặp hiến máu
-          </span>
         </div>
 
         <div className="grid lg:grid-cols-2 gap-6">

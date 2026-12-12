@@ -1219,16 +1219,21 @@ export function AdminUsersPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmitAdd} className="space-y-4">
+            <form onSubmit={handleSubmitAdd} autoComplete="off" className="space-y-4">
               <div>
                 <label className="text-xs font-bold text-slate-700">Email đăng nhập (*)</label>
                 <input
                   type="email"
+                  name="admin_create_user_email"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   placeholder="VD: bs.nguyenvana@bvdongnai.vn"
                   value={addEmail}
                   onChange={(e) => setAddEmail(e.target.value)}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-rose-500 focus:outline-none"
+                  className="w-full mt-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-rose-500 focus:outline-none"
                 />
               </div>
 
@@ -1236,10 +1241,12 @@ export function AdminUsersPage() {
                 <label className="text-xs font-bold text-slate-700">Mật khẩu khởi tạo (*)</label>
                 <input
                   type="text"
+                  name="admin_create_user_password"
+                  autoComplete="new-password"
                   required
                   value={addPassword}
                   onChange={(e) => setAddPassword(e.target.value)}
-                  className="w-full mt-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:border-rose-500 focus:outline-none"
+                  className="w-full mt-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono focus:border-rose-500 focus:outline-none"
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
                   Mặc định gợi ý: <span className="font-mono font-bold">SmartBlood@2026</span>

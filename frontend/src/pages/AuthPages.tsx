@@ -6,6 +6,7 @@ import { Alert, Card } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { getPostLoginPath } from '../lib/auth-routing';
+import { formatAccountDisplay } from '../lib/formatters';
 import type { UserRole } from '../types/api';
 
 function AuthShell({
@@ -78,7 +79,7 @@ export function LoginPage() {
         {isAuthenticated && user && (
           <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 flex items-center justify-between">
             <div>
-              Đang đăng nhập: <strong>{user.email}</strong> ({user.vaiTro})
+              Đang đăng nhập: <strong>{formatAccountDisplay(user.email)}</strong> ({user.vaiTro})
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -197,6 +198,7 @@ export function RegisterDonorPage() {
   const [diaChi, setDiaChi] = useState('');
   const [email, setEmail] = useState('');
   const [matKhau, setMatKhau] = useState('');
+  const [credInputsUnlocked, setCredInputsUnlocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [cccdChecking, setCccdChecking] = useState(false);
@@ -268,13 +270,14 @@ export function RegisterDonorPage() {
 
     setLoading(true);
     try {
+      const cleanEmail = email.trim();
       // Dang ky truc tiep khong can OTP -> Tai khoan duoc kich hoat ACTIVE ngay
       await apiRequest('/api/v1/auth/register-donor', {
         method: 'POST',
         body: {
           cccd: cleanCccd,
           ngaySinh,
-          email: email.trim(),
+          email: cleanEmail || undefined,
           matKhau,
           hoTen: hoTen.trim(),
           gioiTinh: gioiTinh || undefined,
@@ -284,9 +287,9 @@ export function RegisterDonorPage() {
         auth: false,
       });
 
-      // Tu dong dang nhap ngay sau khi dang ky thanh cong
+      // Tu dong dang nhap ngay sau khi dang ky thanh cong (uu tien email, neu de trong thi dung CCCD)
       try {
-        const u = await login(email.trim(), matKhau);
+        const u = await login(cleanEmail || cleanCccd, matKhau);
         navigate(getPostLoginPath(u.vaiTro));
       } catch {
         navigate('/login');
@@ -307,7 +310,7 @@ export function RegisterDonorPage() {
       title="Đăng ký tài khoản Người hiến máu"
       subtitle="Đăng ký tài khoản trực tuyến (kích hoạt ngay, không cần mã OTP)"
     >
-      <form onSubmit={handleRegisterAndLogin} className="space-y-4">
+      <form onSubmit={handleRegisterAndLogin} autoComplete="off" className="space-y-4">
         {fromCheckin && (
           <div className="rounded-xl border border-sky-300 bg-sky-50 p-3.5 text-xs text-sky-900 flex items-start gap-2.5 shadow-xs">
             <Info className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
@@ -420,14 +423,23 @@ export function RegisterDonorPage() {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Email đăng nhập *</label>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Email đăng nhập (không bắt buộc)
+          </label>
           <input
             type="email"
-            required
+            name="donor_register_email"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            readOnly={!credInputsUnlocked}
+            onFocus={() => setCredInputsUnlocked(true)}
+            onPointerDown={() => setCredInputsUnlocked(true)}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="example@gmail.com"
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+            placeholder="Để trống nếu không dùng email (đăng nhập bằng CCCD)"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
           />
         </div>
         <div>
@@ -436,12 +448,17 @@ export function RegisterDonorPage() {
           </label>
           <input
             type="password"
+            name="donor_register_password"
+            autoComplete="new-password"
+            readOnly={!credInputsUnlocked}
+            onFocus={() => setCredInputsUnlocked(true)}
+            onPointerDown={() => setCredInputsUnlocked(true)}
             required
             minLength={8}
             value={matKhau}
             onChange={(e) => setMatKhau(e.target.value)}
             placeholder="••••••••"
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
           />
         </div>
 
@@ -469,6 +486,7 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [matKhauMoi, setMatKhauMoi] = useState('');
+  const [inputsUnlocked, setInputsUnlocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -519,7 +537,7 @@ export function ForgotPasswordPage() {
       subtitle="Xác thực qua mã OTP gửi đến Gmail cá nhân của bạn"
     >
       {step === 'request' ? (
-        <form onSubmit={handleRequest} className="space-y-4">
+        <form onSubmit={handleRequest} autoComplete="off" className="space-y-4">
           {error && <Alert tone="error" message={error} />}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -527,11 +545,16 @@ export function ForgotPasswordPage() {
             </label>
             <input
               type="email"
+              name="forgot_email"
+              autoComplete="off"
+              readOnly={!inputsUnlocked}
+              onFocus={() => setInputsUnlocked(true)}
+              onPointerDown={() => setInputsUnlocked(true)}
               required
               placeholder="example@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
             />
           </div>
           <button
@@ -548,7 +571,7 @@ export function ForgotPasswordPage() {
           </div>
         </form>
       ) : (
-        <form onSubmit={handleReset} className="space-y-4">
+        <form onSubmit={handleReset} autoComplete="off" className="space-y-4">
           {info && <Alert tone="info" message={info} />}
           {error && <Alert tone="error" message={error} />}
           <div>
@@ -557,6 +580,8 @@ export function ForgotPasswordPage() {
             </label>
             <input
               type="text"
+              name="forgot_otp"
+              autoComplete="one-time-code"
               required
               pattern="\d{6}"
               maxLength={6}
@@ -572,12 +597,17 @@ export function ForgotPasswordPage() {
             </label>
             <input
               type="password"
+              name="forgot_new_password"
+              autoComplete="new-password"
+              readOnly={!inputsUnlocked}
+              onFocus={() => setInputsUnlocked(true)}
+              onPointerDown={() => setInputsUnlocked(true)}
               required
               minLength={8}
               value={matKhauMoi}
               onChange={(e) => setMatKhauMoi(e.target.value)}
               placeholder="••••••••"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
             />
           </div>
           <button

@@ -7,7 +7,13 @@ export const historyIdParamSchema = z.object({
 export const registerDonorSchema = z.object({
   cccd: z.string().trim().regex(/^[0-9]{12}$/, 'CCCD phải gồm đúng 12 chữ số'),
   ngaySinh: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày sinh theo định dạng YYYY-MM-DD'),
-  email: z.string().trim().email('Email không hợp lệ').max(255),
+  email: z
+    .union([z.literal(''), z.string().trim().email('Email không hợp lệ').max(255)])
+    .optional()
+    .transform((val) => {
+      const trimmed = (val ?? '').trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }),
   matKhau: z.string().min(8, 'Mật khẩu tối thiểu 8 ký tự').max(128),
   hoTen: z.string().trim().min(2, 'Họ tên tối thiểu 2 ký tự').max(150).optional(),
   gioiTinh: z.enum(['NAM', 'NU', 'KHAC']).optional(),

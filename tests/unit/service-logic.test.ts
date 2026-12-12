@@ -111,6 +111,14 @@ describe('zod schemas & service OTP guards', () => {
     });
     assert.equal(invalid.success, false);
     assert.equal(registerDonorSchema.safeParse({ cccd: '1', email: 'bad' }).success, false);
+    const noEmailReg = registerDonorSchema.safeParse({
+      cccd: '075091009999',
+      ngaySinh: '1995-05-05',
+      email: '',
+      matKhau: 'SmartBlood@2026',
+    });
+    assert.equal(noEmailReg.success, true);
+    if (noEmailReg.success) assert.equal(noEmailReg.data.email, undefined);
     assert.equal(loginSchema.safeParse({ identifier: 'a', matKhau: '' }).success, false);
     assert.equal(forgotPasswordSchema.safeParse({ email: 'not-email' }).success, false);
   });

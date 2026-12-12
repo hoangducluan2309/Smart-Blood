@@ -115,27 +115,37 @@ function consumeOtpCode(options: {
   return state;
 }
 
+const INTERNAL_DONOR_EMAIL_DOMAIN = '@donor.smartblood.local';
+
+function resolveDonorAccountEmail(input: { email?: string; cccd: string }): string {
+  const trimmed = input.email?.trim();
+  if (trimmed) return trimmed;
+  return `cccd-${input.cccd}${INTERNAL_DONOR_EMAIL_DOMAIN}`;
+}
+
 export async function registerDonorAccount(options: {
   input: RegisterDonorInput;
   ip: string | null;
 }) {
+  const effectiveEmail = resolveDonorAccountEmail(options.input);
   const matKhauHash = await bcrypt.hash(options.input.matKhau, BCRYPT_SALT_ROUNDS);
   const created = await callRegisterDonorAccount({
     ...options.input,
+    email: effectiveEmail,
     matKhauHash,
     ip: options.ip,
   });
 
   // Luu OTP du phong trong memoryStore de duy tri tuong thich neu he thong can xac minh
   const otp = generateSixDigitOtp();
-  memoryStore.set<EmailOtpState>(`otp:verify:${options.input.email}`, {
+  memoryStore.set<EmailOtpState>(`otp:verify:${effectiveEmail}`, {
     value: { otp, userId: created.userId, attempts: 0 },
     ttlSeconds: TTL_POLICIES.EMAIL_OTP_SECONDS,
   });
 
   const authUser: AuthUser = {
     userId: created.userId,
-    email: options.input.email,
+    email: effectiveEmail,
     vaiTro: 'REGISTERED_DONOR',
     hospitalId: null,
     laNguoiPheDuyet: false,
