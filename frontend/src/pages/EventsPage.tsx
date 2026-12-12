@@ -739,83 +739,95 @@ export function EventsPage() {
                       <Badge tone={STATUS_TONE[ev.trangThai]}>{STATUS_LABEL[ev.trangThai]}</Badge>
                     </td>
                     <td className="py-3.5 pr-4 min-w-[145px] whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedQrEvent(ev)}
-                            aria-label={`Xem mã QR ${ev.maSuKien}`}
-                            title="Bấm để xem mã QR"
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/60 px-2 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer transition-colors"
-                          >
-                            <QrCode className="h-3 w-3 text-rose-600" />
-                            QR
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDownloadQr(ev.id)}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedQrEvent(ev)}
+                          aria-label={`Xem mã QR ${ev.maSuKien}`}
+                          title="Bấm để xem mã QR"
+                          className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50/60 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer transition-colors"
                         >
-                            <Download className="h-3.5 w-3.5" />
-                            Tải QR
-                          </button>
+                          <QrCode className="h-3.5 w-3.5 text-rose-600" />
+                          QR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadQr(ev.id)}
+                          className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Tải QR
+                        </button>
                       </div>
                     </td>
                     <td className="py-3.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-1.5">
+                      {canManageEvents ? (
+                        <div className="inline-grid grid-cols-[74px_64px_96px_64px] items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleViewProgress(ev.id)}
+                            className="inline-flex h-8 w-full items-center justify-center rounded-lg border border-slate-900 bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                          >
+                            Tiến độ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(ev)}
+                            aria-label={`Sửa sự kiện ${ev.maSuKien}`}
+                            className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5 shrink-0" />
+                            Sửa
+                          </button>
+                          {ev.trangThai === 'UPCOMING' || ev.trangThai === 'ACTIVE' ? (
+                            <button
+                              type="button"
+                              disabled={updatingStatusId === ev.id}
+                              onClick={() => setCancellingEvent(ev)}
+                              aria-label={`Hủy sự kiện ${ev.maSuKien}`}
+                              className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Ban className="h-3.5 w-3.5 shrink-0" />
+                              Hủy
+                            </button>
+                          ) : ev.trangThai === 'CANCELLED' ? (
+                            <button
+                              type="button"
+                              disabled={updatingStatusId === ev.id}
+                              onClick={() => void handleRestoreEvent(ev)}
+                              aria-label={`Khôi phục sự kiện ${ev.maSuKien}`}
+                              className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50 cursor-pointer"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                              Khôi phục
+                            </button>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex h-8 w-full items-center justify-center text-xs text-slate-300 select-none"
+                            >
+                              —
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDeletingEvent(ev)}
+                            aria-label={`Xóa sự kiện ${ev.maSuKien}`}
+                            className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                            Xóa
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => void handleViewProgress(ev.id)}
-                          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                          className="inline-flex h-8 w-[74px] items-center justify-center rounded-lg border border-slate-900 bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
                         >
                           Tiến độ
                         </button>
-                        {canManageEvents && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(ev)}
-                              aria-label={`Sửa sự kiện ${ev.maSuKien}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                              Sửa
-                            </button>
-                            {(ev.trangThai === 'UPCOMING' || ev.trangThai === 'ACTIVE') && (
-                              <button
-                                type="button"
-                                disabled={updatingStatusId === ev.id}
-                                onClick={() => setCancellingEvent(ev)}
-                                aria-label={`Hủy sự kiện ${ev.maSuKien}`}
-                                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
-                              >
-                                <Ban className="h-3.5 w-3.5" />
-                                Hủy
-                              </button>
-                            )}
-                            {ev.trangThai === 'CANCELLED' && (
-                              <button
-                                type="button"
-                                disabled={updatingStatusId === ev.id}
-                                onClick={() => void handleRestoreEvent(ev)}
-                                aria-label={`Khôi phục sự kiện ${ev.maSuKien}`}
-                                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50 cursor-pointer"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                Khôi phục
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setDeletingEvent(ev)}
-                              aria-label={`Xóa sự kiện ${ev.maSuKien}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Xóa
-                            </button>
-                          </>
-                        )}
-                      </div>
+                      )}
                     </td>
                   </tr>
                 ))

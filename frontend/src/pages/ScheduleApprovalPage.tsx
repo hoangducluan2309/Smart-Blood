@@ -656,43 +656,51 @@ export function ScheduleApprovalPage() {
                                 : 'Hoàn thành'}
                         </Badge>
                       </td>
-                      <td className="py-3 px-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {(effectiveStatus === 'UPCOMING' || effectiveStatus === 'ACTIVE') && (
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="inline-grid grid-cols-[96px_88px] items-center gap-1.5">
+                          {effectiveStatus === 'UPCOMING' || effectiveStatus === 'ACTIVE' ? (
                             <>
                               <button
                                 type="button"
                                 onClick={() => void handleCampaignStatusChange(ev.id, 'CANCELLED')}
-                                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                                className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
                               >
-                                <Ban className="h-3.5 w-3.5" />
+                                <Ban className="h-3.5 w-3.5 shrink-0" />
                                 Hủy
                               </button>
                               <Link
                                 to={`/checkin/${ev.id}`}
-                                className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 border border-rose-200"
+                                className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                               >
-                                Check-in <ExternalLink className="h-3 w-3" />
+                                Check-in <ExternalLink className="h-3 w-3 shrink-0" />
                               </Link>
                             </>
-                          )}
-                          {effectiveStatus === 'CANCELLED' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCampaignStatusChange(
-                                  ev.id,
-                                  computeEffectiveEventStatus({ ...ev, trangThai: 'UPCOMING' }, nowMs),
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 cursor-pointer"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              Khôi phục
-                            </button>
-                          )}
-                          {effectiveStatus === 'COMPLETED' && (
-                            <span className="text-[11px] text-slate-400 italic">Đã kết thúc</span>
+                          ) : effectiveStatus === 'CANCELLED' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCampaignStatusChange(
+                                    ev.id,
+                                    computeEffectiveEventStatus({ ...ev, trangThai: 'UPCOMING' }, nowMs),
+                                  )
+                                }
+                                className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 text-xs font-semibold text-sky-700 hover:bg-sky-100 cursor-pointer"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                                Khôi phục
+                              </button>
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex h-8 w-full items-center justify-center text-xs text-slate-300 select-none"
+                              >
+                                —
+                              </span>
+                            </>
+                          ) : (
+                            <span className="col-span-2 inline-flex h-8 w-full items-center justify-center text-[11px] text-slate-400 italic">
+                              Đã kết thúc
+                            </span>
                           )}
                         </div>
                       </td>
