@@ -2,7 +2,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Eye,
   Lock,
   MailWarning,
   RefreshCw,
@@ -527,19 +526,6 @@ export function SosPanel({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {isUnreadResponse && (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleMarkCardSeen(item);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-sky-700 cursor-pointer"
-                        >
-                          <Eye className="h-3 w-3" />
-                          Mới · Bấm đã xem
-                        </button>
-                      )}
                       {item.trangThaiXuLy === 'DISPATCHED' && (
                         <Badge tone="emerald">Đã xuất xe 115</Badge>
                       )}

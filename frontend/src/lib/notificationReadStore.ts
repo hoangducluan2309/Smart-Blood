@@ -1,7 +1,9 @@
 const READ_NOTIF_PREFIX = 'smartblood_read_notifications_v1:';
+const CLEARED_NOTIF_PREFIX = 'smartblood_cleared_notifications_v1:';
 const DISMISSED_BANNER_PREFIX = 'smartblood_dismissed_sos_banners_v1:';
 const SEEN_SOS_CARD_PREFIX = 'smartblood_seen_sos_cards_v1:';
 const MAX_STORED_READ_IDS = 300;
+const MAX_STORED_CLEARED_IDS = 300;
 const MAX_STORED_BANNER_IDS = 100;
 const MAX_STORED_SEEN_SOS_CARDS = 300;
 
@@ -107,6 +109,23 @@ export function markNotificationIdsRead(
     // Ignore CustomEvent issues in non-browser environments
   }
   return updated;
+}
+
+export function getClearedNotificationIds(userId?: string | null): Set<string> {
+  if (!userId) return new Set();
+  return new Set(readIdList(`${CLEARED_NOTIF_PREFIX}${normalizeKey(userId)}`));
+}
+
+export function clearNotificationIds(
+  userId: string | null | undefined,
+  notificationIds: readonly string[],
+): Set<string> {
+  if (!userId || notificationIds.length === 0) return getClearedNotificationIds(userId);
+  return appendIdList(
+    `${CLEARED_NOTIF_PREFIX}${normalizeKey(userId)}`,
+    notificationIds,
+    MAX_STORED_CLEARED_IDS,
+  );
 }
 
 export function getSeenSosCardKeys(userId?: string | null): Set<string> {

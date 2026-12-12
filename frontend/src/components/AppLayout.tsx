@@ -26,7 +26,9 @@ import { apiRequest, ApiClientError } from '../lib/api';
 import {
   NOTIFICATION_READ_EVENT,
   buildSosResponseNotificationId,
+  clearNotificationIds,
   dismissSosBannerIds,
+  getClearedNotificationIds,
   getDismissedSosBannerIds,
   getReadNotificationIds,
   isNotificationRead,
@@ -305,6 +307,21 @@ function toSosResponseNotification(
   };
 }
 
+function sortNotificationsUnreadFirst(
+  items: readonly IncomingDeliveryNotification[],
+): IncomingDeliveryNotification[] {
+  const unread: IncomingDeliveryNotification[] = [];
+  const read: IncomingDeliveryNotification[] = [];
+  for (const item of items) {
+    if (item.read) {
+      read.push(item);
+    } else {
+      unread.push(item);
+    }
+  }
+  return [...unread, ...read];
+}
+
 export function AppLayout() {
   const { user, logout, hospitalProfile } = useAuth();
   const navigate = useNavigate();
@@ -347,16 +364,36 @@ export function AppLayout() {
     setHasToolbarRefreshHandler(Boolean(handler));
   }, []);
 
-  const markNotificationsReadAndHide = useCallback(
+  const markNotificationsRead = useCallback(
     (notificationIds: readonly string[]) => {
       if (notificationIds.length === 0) return;
       markNotificationIdsRead(user?.userId, notificationIds);
-      const hiddenSet = new Set(notificationIds.map((id) => id.trim().toLowerCase()));
+      const readSet = new Set(notificationIds.map((id) => id.trim().toLowerCase()));
       setIncomingDeliveries((current) =>
-        current.filter((item) => !hiddenSet.has(item.dispatchId.trim().toLowerCase())),
+        sortNotificationsUnreadFirst(
+          current.map((item) =>
+            readSet.has(item.dispatchId.trim().toLowerCase()) ? { ...item, read: true } : item,
+          ),
+        ),
       );
       setHospitalSosBanner((current) =>
-        current && hiddenSet.has(current.notificationId.trim().toLowerCase()) ? null : current,
+        current && readSet.has(current.notificationId.trim().toLowerCase()) ? null : current,
+      );
+    },
+    [user?.userId],
+  );
+
+  const clearNotificationsFromBell = useCallback(
+    (notificationIds: readonly string[]) => {
+      if (notificationIds.length === 0) return;
+      markNotificationIdsRead(user?.userId, notificationIds);
+      clearNotificationIds(user?.userId, notificationIds);
+      const clearedSet = new Set(notificationIds.map((id) => id.trim().toLowerCase()));
+      setIncomingDeliveries((current) =>
+        current.filter((item) => !clearedSet.has(item.dispatchId.trim().toLowerCase())),
+      );
+      setHospitalSosBanner((current) =>
+        current && clearedSet.has(current.notificationId.trim().toLowerCase()) ? null : current,
       );
     },
     [user?.userId],
@@ -367,11 +404,22 @@ export function AppLayout() {
     const currentUserKey = user.userId.trim().toLowerCase();
     const syncReadFromStore = () => {
       const readIds = getReadNotificationIds(user.userId);
+      const clearedIds = getClearedNotificationIds(user.userId);
       setIncomingDeliveries((current) =>
-        current.filter((item) => !readIds.has(item.dispatchId.trim().toLowerCase())),
+        sortNotificationsUnreadFirst(
+          current
+            .filter((item) => !clearedIds.has(item.dispatchId.trim().toLowerCase()))
+            .map((item) =>
+              readIds.has(item.dispatchId.trim().toLowerCase()) ? { ...item, read: true } : item,
+            ),
+        ),
       );
       setHospitalSosBanner((current) =>
-        current && readIds.has(current.notificationId.trim().toLowerCase()) ? null : current,
+        current &&
+        (readIds.has(current.notificationId.trim().toLowerCase()) ||
+          clearedIds.has(current.notificationId.trim().toLowerCase()))
+          ? null
+          : current,
       );
     };
     const handleReadEvent = (event: Event) => {
@@ -400,6 +448,7 @@ export function AppLayout() {
       void apiRequest<EmergencyRequestRecord[]>('/api/v1/hospital/emergency-requests')
         .then(({ data }) => {
           const readIds = getReadNotificationIds(user.userId);
+          const clearedIds = getClearedNotificationIds(user.userId);
           const dismissedBannerIds = getDismissedSosBannerIds(user.userId);
           const pending = (data ?? [])
             .filter(
@@ -425,14 +474,21 @@ export function AppLayout() {
                 !item.emergencyId || !dismissedBannerIds.has(item.emergencyId.toLowerCase()),
             ),
           );
-          const unreadSosNotifs = mappedAlerts
-            .map(toSosNotification)
-            .filter((item) => !readIds.has(item.dispatchId.toLowerCase()));
+          const sosNotifs = mappedAlerts
+            .map((alert) => {
+              const notif = toSosNotification(alert);
+              return { ...notif, read: readIds.has(notif.dispatchId.toLowerCase()) };
+            })
+            .filter((item) => !clearedIds.has(item.dispatchId.toLowerCase()));
           setIncomingDeliveries((current) => {
-            const nonSos = current.filter(
-              (item) => item.kind !== 'sos' && !readIds.has(item.dispatchId.toLowerCase()),
-            );
-            return [...unreadSosNotifs, ...nonSos].slice(0, 12);
+            const nonSos = current
+              .filter(
+                (item) => item.kind !== 'sos' && !clearedIds.has(item.dispatchId.toLowerCase()),
+              )
+              .map((item) =>
+                readIds.has(item.dispatchId.toLowerCase()) ? { ...item, read: true } : item,
+              );
+            return sortNotificationsUnreadFirst([...sosNotifs, ...nonSos]).slice(0, 12);
           });
         })
         .catch(() => {
@@ -452,18 +508,25 @@ export function AppLayout() {
 
       emergencySocket.on('emergency:red_alert', (payload: RedAlertPayload) => {
         const sosNotif = toSosNotification(payload);
-        if (isNotificationRead(user.userId, sosNotif.dispatchId)) return;
-        setSosBannerDismissed(false);
-        setActiveSosAlerts((current) => {
-          const exists = payload.emergencyId
-            ? current.some(
-                (item) =>
-                  item.emergencyId?.toLowerCase() === payload.emergencyId?.toLowerCase(),
-              )
-            : false;
-          if (exists) return current;
-          return [payload, ...current].slice(0, 6);
-        });
+        const alreadyCleared = getClearedNotificationIds(user.userId).has(
+          sosNotif.dispatchId.toLowerCase(),
+        );
+        if (alreadyCleared) return;
+        const alreadyRead = isNotificationRead(user.userId, sosNotif.dispatchId);
+        if (!alreadyRead) {
+          setSosBannerDismissed(false);
+          setActiveSosAlerts((current) => {
+            const exists = payload.emergencyId
+              ? current.some(
+                  (item) =>
+                    item.emergencyId?.toLowerCase() === payload.emergencyId?.toLowerCase(),
+                )
+              : false;
+            if (exists) return current;
+            return [payload, ...current].slice(0, 6);
+          });
+          playSosAlertChime();
+        }
         setIncomingDeliveries((current) => {
           if (
             current.some(
@@ -472,9 +535,11 @@ export function AppLayout() {
           ) {
             return current;
           }
-          return [sosNotif, ...current].slice(0, 12);
+          return sortNotificationsUnreadFirst([
+            { ...sosNotif, read: alreadyRead },
+            ...current,
+          ]).slice(0, 12);
         });
-        playSosAlertChime();
       });
 
       emergencySocket.on(
@@ -488,7 +553,11 @@ export function AppLayout() {
               current.filter((item) => item.emergencyId?.toLowerCase() !== targetId),
             );
             setIncomingDeliveries((current) =>
-              current.filter((item) => item.emergencyId?.toLowerCase() !== targetId),
+              sortNotificationsUnreadFirst(
+                current.map((item) =>
+                  item.emergencyId?.toLowerCase() === targetId ? { ...item, read: true } : item,
+                ),
+              ),
             );
           }
         },
@@ -502,7 +571,8 @@ export function AppLayout() {
           'donor:checkin_submitted',
           (payload: { checkInId: string; hoTen: string; stt: number; thoiGianCheckIn?: string }) => {
             const notifId = `reg-${payload.checkInId.toLowerCase()}`;
-            if (isNotificationRead(user.userId, notifId)) return;
+            if (getClearedNotificationIds(user.userId).has(notifId)) return;
+            const alreadyRead = isNotificationRead(user.userId, notifId);
             setIncomingDeliveries((current) => {
               if (current.some((item) => item.dispatchId.toLowerCase() === notifId)) {
                 return current;
@@ -522,9 +592,9 @@ export function AppLayout() {
                 totalBags: 1,
                 totalVolumeMl: 0,
                 thoiGianXuatKho: payload.thoiGianCheckIn ?? new Date().toISOString(),
-                read: false,
+                read: alreadyRead,
               };
-              return [regNotif, ...current].slice(0, 12);
+              return sortNotificationsUnreadFirst([regNotif, ...current]).slice(0, 12);
             });
           },
         );
@@ -534,10 +604,11 @@ export function AppLayout() {
         >('/api/v1/events/approvals', { query: { trangThaiDuyet: 'CHO_DUYET' } })
           .then(({ data }) => {
             const readIds = getReadNotificationIds(user.userId);
+            const clearedIds = getClearedNotificationIds(user.userId);
             const pendingRegs: IncomingDeliveryNotification[] = data
               .filter((reg) => reg.trangThaiDuyet === 'CHO_DUYET')
               .slice(0, 5)
-              .filter((reg) => !readIds.has(`reg-${reg.id.toLowerCase()}`))
+              .filter((reg) => !clearedIds.has(`reg-${reg.id.toLowerCase()}`))
               .map((reg) => ({
                 dispatchId: `reg-${reg.id.toLowerCase()}`,
                 kind: 'registration',
@@ -553,7 +624,7 @@ export function AppLayout() {
                 totalBags: 1,
                 totalVolumeMl: 0,
                 thoiGianXuatKho: reg.thoiGianCheckIn,
-                read: false,
+                read: readIds.has(`reg-${reg.id.toLowerCase()}`),
               }));
 
             if (pendingRegs.length > 0) {
@@ -562,7 +633,7 @@ export function AppLayout() {
                 const fresh = pendingRegs.filter(
                   (item) => !existingIds.has(item.dispatchId.toLowerCase()),
                 );
-                return [...current, ...fresh].slice(0, 12);
+                return sortNotificationsUnreadFirst([...current, ...fresh]).slice(0, 12);
               });
             }
           })
@@ -580,7 +651,8 @@ export function AppLayout() {
         user.hospitalId?.toLowerCase() === payload.destinationHospitalId?.toLowerCase();
 
       if (isHospitalMatch || isRedCrossOrAdmin) {
-        if (isNotificationRead(user.userId, payload.dispatchId)) return;
+        if (getClearedNotificationIds(user.userId).has(payload.dispatchId.toLowerCase())) return;
+        const alreadyRead = isNotificationRead(user.userId, payload.dispatchId);
         setIncomingDeliveries((current) => {
           if (
             current.some(
@@ -592,9 +664,9 @@ export function AppLayout() {
           const nextItem: IncomingDeliveryNotification = {
             ...payload,
             kind: 'dispatch',
-            read: false,
+            read: alreadyRead,
           };
-          return [nextItem, ...current].slice(0, 12);
+          return sortNotificationsUnreadFirst([nextItem, ...current]).slice(0, 12);
         });
       }
     });
@@ -615,7 +687,8 @@ export function AppLayout() {
         emergencyId: payload.emergencyId,
         phanHoiKhoMau: payload.phanHoiKhoMau,
       });
-      if (isNotificationRead(user.userId, notif.dispatchId)) return;
+      if (getClearedNotificationIds(user.userId).has(notif.dispatchId.toLowerCase())) return;
+      const alreadyRead = isNotificationRead(user.userId, notif.dispatchId);
       setIncomingDeliveries((current) => {
         const filtered = current.filter(
           (item) =>
@@ -624,26 +697,32 @@ export function AppLayout() {
               item.emergencyId?.toLowerCase() === payload.emergencyId?.toLowerCase()
             ),
         );
-        return [notif, ...filtered].slice(0, 12);
+        return sortNotificationsUnreadFirst([{ ...notif, read: alreadyRead }, ...filtered]).slice(
+          0,
+          12,
+        );
       });
-      setHospitalSosBanner({
-        notificationId: notif.dispatchId,
-        emergencyId: payload.emergencyId,
-        maBenhAn: payload.maBenhAn ?? '',
-        nhomMauCan: payload.nhomMauCan ?? '',
-        rhFactor: payload.rhFactor ?? '',
-        soLuongTui: payload.soLuongTui ?? 1,
-        phanHoiKhoMau: payload.phanHoiKhoMau,
-        ghiChuPhanHoi: payload.ghiChuPhanHoi ?? null,
-        nguoiPhanHoiEmail: payload.nguoiPhanHoiEmail ?? null,
-      });
-      playSosAlertChime();
+      if (!alreadyRead) {
+        setHospitalSosBanner({
+          notificationId: notif.dispatchId,
+          emergencyId: payload.emergencyId,
+          maBenhAn: payload.maBenhAn ?? '',
+          nhomMauCan: payload.nhomMauCan ?? '',
+          rhFactor: payload.rhFactor ?? '',
+          soLuongTui: payload.soLuongTui ?? 1,
+          phanHoiKhoMau: payload.phanHoiKhoMau,
+          ghiChuPhanHoi: payload.ghiChuPhanHoi ?? null,
+          nguoiPhanHoiEmail: payload.nguoiPhanHoiEmail ?? null,
+        });
+        playSosAlertChime();
+      }
     });
 
     if (user.vaiTro === 'HOSPITAL_STAFF' && user.hospitalId) {
       void apiRequest<EmergencyRequestRecord[]>('/api/v1/hospital/emergency-requests')
         .then(({ data }) => {
           const readIds = getReadNotificationIds(user.userId);
+          const clearedIds = getClearedNotificationIds(user.userId);
           const responded = (data ?? [])
             .filter(
               (item) =>
@@ -651,9 +730,9 @@ export function AppLayout() {
                 (item.phanHoiKhoMau === 'CON_MAU' || item.phanHoiKhoMau === 'HET_MAU') &&
                 item.trangThaiXuLy === 'ACKNOWLEDGED',
             )
-            .slice(0, 3)
-            .map((item) =>
-              toSosResponseNotification({
+            .slice(0, 5)
+            .map((item) => {
+              const notif = toSosResponseNotification({
                 emergencyId: item.id,
                 hospitalId: item.hospitalId,
                 tenBenhVien: item.tenBenhVien,
@@ -666,16 +745,17 @@ export function AppLayout() {
                 ghiChuPhanHoi: item.ghiChuPhanHoi,
                 thoiGianPhanHoi: item.thoiGianPhanHoi,
                 nguoiPhanHoiEmail: item.nguoiPhanHoiEmail,
-              }),
-            )
-            .filter((notif) => !readIds.has(notif.dispatchId.toLowerCase()));
+              });
+              return { ...notif, read: readIds.has(notif.dispatchId.toLowerCase()) };
+            })
+            .filter((notif) => !clearedIds.has(notif.dispatchId.toLowerCase()));
           if (responded.length > 0) {
             setIncomingDeliveries((current) => {
               const existingIds = new Set(current.map((item) => item.dispatchId.toLowerCase()));
               const fresh = responded.filter(
                 (item) => !existingIds.has(item.dispatchId.toLowerCase()),
               );
-              return [...fresh, ...current].slice(0, 12);
+              return sortNotificationsUnreadFirst([...fresh, ...current]).slice(0, 12);
             });
           }
         })
@@ -690,6 +770,7 @@ export function AppLayout() {
       })
         .then(({ data }) => {
           const readIds = getReadNotificationIds(user.userId);
+          const clearedIds = getClearedNotificationIds(user.userId);
           const pending = data
             .filter(
               (dispatch) =>
@@ -700,18 +781,30 @@ export function AppLayout() {
                 dispatch.soTuiMau > (dispatch.soTuiDaNhan ?? 0),
             )
             .slice(0, 12)
-            .filter((dispatch) => !readIds.has(dispatch.id.toLowerCase()))
-            .map(toIncomingDeliveryNotification);
+            .filter((dispatch) => !clearedIds.has(dispatch.id.toLowerCase()))
+            .map((dispatch) => ({
+              ...toIncomingDeliveryNotification(dispatch),
+              read: readIds.has(dispatch.id.toLowerCase()),
+            }));
           const pendingIds = new Set(pending.map((dispatch) => dispatch.dispatchId.toLowerCase()));
 
           setIncomingDeliveryError(null);
           setIncomingDeliveries((current) => {
-            const currentEventsNotInResponse = current.filter(
-              (dispatch) =>
-                !pendingIds.has(dispatch.dispatchId.toLowerCase()) &&
-                !readIds.has(dispatch.dispatchId.toLowerCase()),
+            const currentEventsNotInResponse = current
+              .filter(
+                (dispatch) =>
+                  !pendingIds.has(dispatch.dispatchId.toLowerCase()) &&
+                  !clearedIds.has(dispatch.dispatchId.toLowerCase()),
+              )
+              .map((dispatch) =>
+                readIds.has(dispatch.dispatchId.toLowerCase())
+                  ? { ...dispatch, read: true }
+                  : dispatch,
+              );
+            return sortNotificationsUnreadFirst([...currentEventsNotInResponse, ...pending]).slice(
+              0,
+              12,
             );
-            return [...currentEventsNotInResponse, ...pending].slice(0, 12);
           });
         })
         .catch((error: unknown) => {
@@ -749,7 +842,7 @@ export function AppLayout() {
       setActiveSosAlerts((current) =>
         current.filter((item) => item.emergencyId?.toLowerCase() !== targetId),
       );
-      markNotificationsReadAndHide([`sos-${targetId}`]);
+      markNotificationsRead([`sos-${targetId}`]);
     } catch {
       navigate('/app/hospital#hospital-sos-list');
     } finally {
@@ -898,7 +991,7 @@ export function AppLayout() {
                 onClick={() => {
                   const targetId = latestRedAlert.emergencyId?.toLowerCase();
                   if (targetId) {
-                    markNotificationsReadAndHide([`sos-${targetId}`]);
+                    markNotificationsRead([`sos-${targetId}`]);
                   }
                 }}
                 className="rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-red-800 hover:bg-red-50 shadow-xs whitespace-nowrap"
@@ -955,7 +1048,7 @@ export function AppLayout() {
               <Link
                 to="/app/hospital#hospital-sos-list"
                 onClick={() => {
-                  markNotificationsReadAndHide([hospitalSosBanner.notificationId]);
+                  markNotificationsRead([hospitalSosBanner.notificationId]);
                   setHospitalSosBanner(null);
                 }}
                 className="rounded-lg bg-white px-3 py-1 text-xs font-extrabold text-slate-900 hover:bg-slate-100 whitespace-nowrap"
@@ -965,7 +1058,7 @@ export function AppLayout() {
               <button
                 type="button"
                 onClick={() => {
-                  markNotificationsReadAndHide([hospitalSosBanner.notificationId]);
+                  markNotificationsRead([hospitalSosBanner.notificationId]);
                   setHospitalSosBanner(null);
                 }}
                 className="text-xs text-white/85 hover:text-white underline cursor-pointer"
@@ -1012,7 +1105,7 @@ export function AppLayout() {
                         <button
                           type="button"
                           onClick={() =>
-                            markNotificationsReadAndHide(
+                            clearNotificationsFromBell(
                               incomingDeliveries.map((item) => item.dispatchId),
                             )
                           }
@@ -1055,7 +1148,7 @@ export function AppLayout() {
                             key={delivery.dispatchId}
                             className={`rounded-lg border p-3 transition ${
                               delivery.read
-                                ? 'border-slate-200 bg-slate-50 opacity-45 grayscale'
+                                ? 'border-slate-200 bg-slate-50 opacity-50 grayscale-[35%] hover:opacity-85 hover:grayscale-0'
                                 : isSosResponse
                                   ? delivery.phanHoiKhoMau === 'CON_MAU'
                                     ? 'border-emerald-300 bg-emerald-50'
@@ -1067,7 +1160,7 @@ export function AppLayout() {
                           >
                             <button
                               type="button"
-                              onClick={() => markNotificationsReadAndHide([delivery.dispatchId])}
+                              onClick={() => markNotificationsRead([delivery.dispatchId])}
                               aria-pressed={delivery.read}
                               className="block w-full text-left cursor-pointer"
                             >
@@ -1143,14 +1236,14 @@ export function AppLayout() {
                                 )}
                               </span>
                               <span className="mt-1 block text-[10px] text-slate-500">
-                                Bấm để đánh dấu đã đọc &amp; ẩn
+                                {delivery.read ? 'Đã xem' : 'Bấm để đánh dấu đã xem'}
                               </span>
                             </button>
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  markNotificationsReadAndHide([delivery.dispatchId]);
+                                  markNotificationsRead([delivery.dispatchId]);
                                   setIsIncomingDeliveriesOpen(false);
                                   navigate(
                                     isSosResponse
@@ -1191,7 +1284,7 @@ export function AppLayout() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    markNotificationsReadAndHide([delivery.dispatchId]);
+                                    markNotificationsRead([delivery.dispatchId]);
                                     setIsIncomingDeliveriesOpen(false);
                                     navigate('/app/hospital#hospital-sos-list');
                                   }}
