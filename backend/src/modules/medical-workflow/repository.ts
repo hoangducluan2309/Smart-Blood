@@ -206,6 +206,8 @@ interface ClinicalExamCallOptions {
 interface MedicalCheckInState {
   buocHienTai: CheckInStep;
   luongMauDangKy: number;
+  gioiTinh: string | null;
+  theTichDuocPhep: number | null;
   hasClinicalExam: boolean;
   hasScreeningTest: boolean;
 }
@@ -234,15 +236,20 @@ export async function getMedicalCheckInState(checkInId: string): Promise<Medical
     .query<{
       buocHienTai: CheckInStep;
       luongMauDangKy: number;
+      gioiTinh: string | null;
+      theTichDuocPhep: number | null;
       hasClinicalExam: boolean;
       hasScreeningTest: boolean;
     }>(`
       SELECT
         c.buocHienTai,
         c.luongMauDangKy,
+        d.gioiTinh,
+        ce.theTichDuocPhep,
         CAST(CASE WHEN ce.checkInId IS NULL THEN 0 ELSE 1 END AS BIT) AS hasClinicalExam,
         CAST(CASE WHEN st.checkInId IS NULL THEN 0 ELSE 1 END AS BIT) AS hasScreeningTest
       FROM dbo.DonorCheckIns c
+      INNER JOIN dbo.Donors d ON d.id = c.donorId
       LEFT JOIN dbo.ClinicalExams ce ON ce.checkInId = c.id
       LEFT JOIN dbo.ScreeningTests st ON st.checkInId = c.id
       WHERE c.id = @CheckInId;

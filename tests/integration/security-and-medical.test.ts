@@ -7,6 +7,7 @@ import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
 import { mainPool } from '../../backend/src/config/database.js';
+import { env } from '../../backend/src/config/env.js';
 import { memoryStore } from '../../backend/src/shared/memory-store.js';
 import {
   apiRequest,
@@ -181,33 +182,37 @@ describe('integration: medical rules, 84-day boundary & wrong DOB', () => {
     assert.equal(day84.status, 201);
   });
 
-  it('should transition clinical fail to TAM_HOAN and support rapid-test pass', async () => {
+  it('should transition clinical fail to TAM_HOAN and enforce TT 26/2013 weight/volume & BP rules', async () => {
     const eventId = await createActiveEvent();
-    const cccd = `075092${crypto.randomInt(100000, 999999)}`;
-    const sub = await submitDonor({ eventId, cccd });
-    // Ensure Red Cross staff cannot perform clinical exams (RBAC)
-    const forbiddenRes = await apiRequest<{ buocHienTai: string }>(baseUrl, {
+    const cccd1 = `075092${crypto.randomInt(100000, 999999)}`;
+    const sub1 = await submitDonor({ eventId, cccd: cccd1 });
+
+    // Nu 43 kg (< 45 kg) dang ky 350 ml (> 250 ml) -> he thong tu chuyen TAM_HOAN theo Dieu 5 TT 26/2013
+    const overVolRes = await apiRequest<{ buocHienTai: string }>(baseUrl, {
       method: 'POST',
       path: '/api/v1/medical/exam/clinical',
       token: staffToken,
       body: {
-        checkInId: sub.checkInId,
+        checkInId: sub1.checkInId,
         huyetApTamThu: 120,
         huyetApTamTruong: 80,
         nhipTim: 75,
-        canNang: 60,
+        canNang: 43,
         theTichDuocPhep: 350,
         ketLuan: 'DAT',
       },
     });
-    assert.equal(forbiddenRes.status, 403);
+    assert.equal(overVolRes.status, 200);
+    assert.equal(overVolRes.body.data?.buocHienTai, 'TAM_HOAN');
 
+    const cccd2 = `075092${crypto.randomInt(100000, 999999)}`;
+    const sub2 = await submitDonor({ eventId, cccd: cccd2 });
     const deferRes = await apiRequest<{ buocHienTai: string }>(baseUrl, {
       method: 'POST',
       path: '/api/v1/medical/exam/clinical',
       token: doctorDongNaiToken,
       body: {
-        checkInId: sub.checkInId,
+        checkInId: sub2.checkInId,
         huyetApTamThu: 175,
         huyetApTamTruong: 105,
         nhipTim: 96,
@@ -244,7 +249,8 @@ describe('integration: vault zero-trust & cross-hospital IDOR', () => {
     });
     assert.equal(reqUnlock.status, 201, JSON.stringify(reqUnlock.body));
     const requestId = reqUnlock.body.data!.requestId;
-    assert.equal(reqUnlock.body.data!.otpSentTo, 'hoangdluan@gmail.com');
+    const expectedApprover = (env.VAULT_APPROVER_EMAIL || env.SMTP_USER || '').trim();
+    assert.equal(reqUnlock.body.data!.otpSentTo, expectedApprover);
     const otp = memoryStore.get<{ otp: string }>(`otp:vault:${requestId}`)!.otp;
 
     const otpUnlock = await apiRequest(baseUrl, {

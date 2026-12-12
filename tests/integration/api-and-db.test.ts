@@ -66,9 +66,18 @@ describe('integration: health, validation, auth & RBAC', () => {
     });
     assert.equal(unauth.status, 401);
 
-    const forbidden = await apiRequest(baseUrl, {
+    // HOSPITAL_STAFF duoc xem danh sach mau hiem dang che mo SDT (200),
+    // nhung bi chan truy cap lich su mo ket va AuditLogs (chi danh cho ADMIN -> 403)
+    const maskedVault = await apiRequest<Array<{ soDienThoaiMasked?: string }>>(baseUrl, {
       method: 'GET',
       path: '/api/v1/vault/donors',
+      token: doctorToken,
+    });
+    assert.equal(maskedVault.status, 200);
+
+    const forbidden = await apiRequest(baseUrl, {
+      method: 'GET',
+      path: '/api/v1/vault/unlock-history',
       token: doctorToken,
     });
     assert.equal(forbidden.status, 403);
@@ -123,7 +132,7 @@ describe('integration: public lookup & event QR', () => {
     const qrRes = await fetch(`${baseUrl}/api/v1/events/${eventId}/qr-download?format=png`);
     assert.equal(qrRes.status, 200);
     assert.equal(qrRes.headers.get('content-type'), 'image/png');
-    assert.match(qrRes.headers.get('cache-control') ?? '', /max-age=86400/);
+    assert.match(qrRes.headers.get('cache-control') ?? '', /no-store/);
   });
 
   it('should return isNewDonor=true for unknown CCCD lookup & return inventory view', async () => {

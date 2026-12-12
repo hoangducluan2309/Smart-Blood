@@ -5,8 +5,8 @@ import { getDefaultPortalPath, getPostLoginPath } from '../../frontend/src/lib/a
 
 describe('role-aware portal routing', () => {
   it('routes each role to its own landing page', () => {
-    assert.equal(getDefaultPortalPath('ADMIN'), '/app/admin/users');
-    assert.equal(getDefaultPortalPath('RED_CROSS_STAFF'), '/app/dashboard');
+    assert.equal(getDefaultPortalPath('ADMIN'), '/app/dashboard');
+    assert.equal(getDefaultPortalPath('RED_CROSS_STAFF'), '/app/events');
     assert.equal(getDefaultPortalPath('HOSPITAL_STAFF'), '/app/medical');
     assert.equal(getDefaultPortalPath('REGISTERED_DONOR'), '/app/donor');
   });
@@ -21,6 +21,6 @@ describe('role-aware portal routing', () => {
 
   it('ignores protected-route redirects for unrelated roles', () => {
     assert.equal(getPostLoginPath('REGISTERED_DONOR', '/app/admin/users'), '/app/donor');
-    assert.equal(getPostLoginPath('RED_CROSS_STAFF', '/app/admin/users'), '/app/dashboard');
+    assert.equal(getPostLoginPath('RED_CROSS_STAFF', '/app/admin/users'), '/app/events');
   });
 });

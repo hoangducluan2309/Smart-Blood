@@ -1,6 +1,9 @@
 import QRCode from 'qrcode';
 
-import { evaluateClinicalVitals, MEDICAL_THRESHOLDS } from '../../config/medical-thresholds.js';
+import {
+  evaluateClinicalVitals,
+  getMinHemoglobinByVolume,
+} from '../../config/medical-thresholds.js';
 import { AppError } from '../../shared/app-error.js';
 import { domainEvents } from '../../shared/domain-events.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
@@ -24,7 +27,10 @@ import type {
   RapidTestInput,
 } from './schemas.js';
 
-function resolveClinicalDecision(input: ClinicalExamInput): {
+function resolveClinicalDecision(
+  input: ClinicalExamInput,
+  gioiTinh?: string | null,
+): {
   finalConclusion: 'DAT' | 'TAM_HOAN';
   reason: string | null;
 } {
@@ -33,6 +39,8 @@ function resolveClinicalDecision(input: ClinicalExamInput): {
     huyetApTamTruong: input.huyetApTamTruong,
     nhipTim: input.nhipTim,
     canNang: input.canNang,
+    gioiTinh,
+    theTichDuocPhep: input.theTichDuocPhep ?? null,
   });
   const finalConclusion =
     input.ketLuan === 'TAM_HOAN' || failedReasons.length > 0 ? 'TAM_HOAN' : 'DAT';
@@ -76,8 +84,8 @@ export async function submitClinicalExam(options: {
   ip: string | null;
 }) {
   const { input } = options;
-  const { finalConclusion, reason } = resolveClinicalDecision(input);
   const currentState = await getMedicalCheckInState(input.checkInId);
+  const { finalConclusion, reason } = resolveClinicalDecision(input, currentState?.gioiTinh ?? null);
   const nextStep = finalConclusion === 'DAT' ? 'CHO_XET_NGHIEM' : 'TAM_HOAN';
   let updated;
   if (currentState?.buocHienTai === 'CHO_KHAM' && currentState.hasClinicalExam) {
@@ -130,10 +138,14 @@ export async function submitClinicalExam(options: {
   return updated;
 }
 
-function evaluateRapidTestFailureReason(input: RapidTestInput): string | null {
+function evaluateRapidTestFailureReason(
+  input: RapidTestInput,
+  allowedVolumeMl?: number | null,
+): string | null {
   const reasons: string[] = [];
-  if (input.hemoglobin < MEDICAL_THRESHOLDS.MIN_HEMOGLOBIN_G_DL) {
-    reasons.push(`Hemoglobin thấp (< ${MEDICAL_THRESHOLDS.MIN_HEMOGLOBIN_G_DL} g/dL)`);
+  const minHb = getMinHemoglobinByVolume(allowedVolumeMl);
+  if (input.hemoglobin < minHb) {
+    reasons.push(`Hemoglobin thấp (< ${minHb.toFixed(1)} g/dL theo Điều 4 TT 26/2013/TT-BYT)`);
   }
   if (
     input.testHbsAg === 'DUONG_TINH' ||
@@ -150,7 +162,9 @@ export async function submitRapidTest(options: {
   kyThuatVienId: string;
   ip: string | null;
 }) {
-  const failureReason = evaluateRapidTestFailureReason(options.input);
+  const currentState = await getMedicalCheckInState(options.input.checkInId);
+  const targetVolume = currentState?.theTichDuocPhep ?? currentState?.luongMauDangKy ?? null;
+  const failureReason = evaluateRapidTestFailureReason(options.input, targetVolume);
   const testOptions: Parameters<typeof callRecordScreeningTest>[0] = {
     input: options.input,
     kyThuatVienId: options.kyThuatVienId,
@@ -158,7 +172,6 @@ export async function submitRapidTest(options: {
     lyDoTamHoan: failureReason,
     ip: options.ip,
   };
-  const currentState = await getMedicalCheckInState(options.input.checkInId);
   const result =
     currentState?.buocHienTai === 'CHO_XET_NGHIEM' && currentState.hasScreeningTest
       ? await updateExistingScreeningTest(testOptions)
