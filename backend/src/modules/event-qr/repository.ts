@@ -162,13 +162,13 @@ export async function queryPublicEvents(): Promise<EventRow[]> {
       chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu,
       (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt
     FROM dbo.DonationEvents
-    WHERE trangThai <> 'CANCELLED'
+    WHERE (${EFFECTIVE_STATUS_EXPR}) IN ('ACTIVE', 'UPCOMING')
     ORDER BY
       CASE (${EFFECTIVE_STATUS_EXPR})
         WHEN 'ACTIVE' THEN 0
-        WHEN 'UPCOMING' THEN 1
-        ELSE 2
+        ELSE 1
       END,
+      ngayToChuc ASC,
       createdAt DESC;
   `);
   return rowsResult.recordset;

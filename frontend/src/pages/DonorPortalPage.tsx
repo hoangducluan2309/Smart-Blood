@@ -483,12 +483,17 @@ export function DonorPortalPage() {
     ? Math.min(100, Math.round((summary.soNgayDaQua / 84) * 100))
     : 0;
 
-  const sortedPublicEvents = [...publicEvents].sort((a, b) => {
-    const order = { ACTIVE: 0, UPCOMING: 1, COMPLETED: 2, CANCELLED: 3 };
-    return (
-      order[computeEffectiveEventStatus(a, nowMs)] - order[computeEffectiveEventStatus(b, nowMs)]
-    );
-  });
+  const sortedPublicEvents = publicEvents
+    .filter((ev) => {
+      const status = computeEffectiveEventStatus(ev, nowMs);
+      return status === 'ACTIVE' || status === 'UPCOMING';
+    })
+    .sort((a, b) => {
+      const order = { ACTIVE: 0, UPCOMING: 1, COMPLETED: 2, CANCELLED: 3 };
+      return (
+        order[computeEffectiveEventStatus(a, nowMs)] - order[computeEffectiveEventStatus(b, nowMs)]
+      );
+    });
   const selectedEvent = publicEvents.find((ev) => ev.id === selectedEventId) ?? null;
   const selectedEventStatus = selectedEvent
     ? computeEffectiveEventStatus(selectedEvent, nowMs)
@@ -1121,7 +1126,7 @@ export function DonorPortalPage() {
                 </label>
                 {sortedPublicEvents.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-                    Hiện chưa có chiến dịch hiến máu nào.
+                    Hiện chưa có chiến dịch hiến máu nào đang diễn ra hoặc sắp diễn ra.
                   </div>
                 ) : (
                   <div className="max-h-52 space-y-2 overflow-y-auto pr-1">

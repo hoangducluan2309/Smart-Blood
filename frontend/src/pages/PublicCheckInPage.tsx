@@ -183,12 +183,20 @@ export function PublicCheckInPage() {
     () => (currentEvent ? isEventExpired(currentEvent, nowMs) : false),
     [currentEvent, nowMs],
   );
+  const visibleEvents = useMemo(
+    () =>
+      eventsList.filter((ev) => {
+        const status = computeEffectiveEventStatus(ev, nowMs);
+        return status === 'ACTIVE' || status === 'UPCOMING';
+      }),
+    [eventsList, nowMs],
+  );
   const firstOpenEvent = useMemo(
     () =>
-      eventsList.find((ev) => ev.trangThai === 'ACTIVE' && !isEventExpired(ev, nowMs)) ??
-      eventsList.find((ev) => !isEventExpired(ev, nowMs)) ??
+      visibleEvents.find((ev) => computeEffectiveEventStatus(ev, nowMs) === 'ACTIVE') ??
+      visibleEvents[0] ??
       null,
-    [eventsList, nowMs],
+    [visibleEvents, nowMs],
   );
 
   // Fast CCCD Lookup
@@ -636,7 +644,7 @@ export function PublicCheckInPage() {
                   </div>
 
                   {/* Dropdown chọn ngày hội */}
-                  {eventsList.length > 0 ? (
+                  {visibleEvents.length > 0 ? (
                     <div>
                       <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                         Sự kiện tiếp nhận <span className="text-rose-600">*</span>:
@@ -646,19 +654,21 @@ export function PublicCheckInPage() {
                         onChange={(e) => setSelectedEventId(e.target.value)}
                         className="w-full text-xs sm:text-sm rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-bold text-slate-800 focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition"
                       >
-                        {eventsList.map((ev) => {
-                          const expired = isEventExpired(ev, nowMs);
+                        {visibleEvents.map((ev) => {
+                          const status = computeEffectiveEventStatus(ev, nowMs);
                           return (
-                            <option key={ev.id} value={ev.id} disabled={expired}>
-                              {ev.tenSuKien} ({ev.diaDiem})
-                              {expired ? ' — [Đã quá thời gian]' : ''}
+                            <option key={ev.id} value={ev.id}>
+                              {ev.tenSuKien} ({ev.diaDiem}) —{' '}
+                              {status === 'ACTIVE' ? 'Đang diễn ra' : 'Sắp diễn ra'}
                             </option>
                           );
                         })}
                       </select>
                     </div>
                   ) : (
-                    <div className="text-xs text-slate-500">Đang tải danh sách sự kiện...</div>
+                    <div className="text-xs text-slate-500">
+                      Hiện chưa có chiến dịch hiến máu nào đang diễn ra hoặc sắp diễn ra.
+                    </div>
                   )}
 
                   {/* Thông tin chi tiết sự kiện đã chọn */}
