@@ -1148,6 +1148,7 @@ export function MedicalWorkflowPage() {
 
         {/* Right Column: Processing & Execution Panel */}
         <Card className="p-5 flex-1 min-w-[340px]">
+          <div id="medical-detail-panel" />
           {!activeItem ? (
             <div className="text-center py-12 space-y-3">
               <div className="h-12 w-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
