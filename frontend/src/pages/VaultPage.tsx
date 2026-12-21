@@ -58,6 +58,7 @@ export function VaultPage() {
   const [openerName, setOpenerName] = useState('');
   const [openerIdNumber, setOpenerIdNumber] = useState('');
   const [reason, setReason] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
   const [unlockHistory, setUnlockHistory] = useState<
     Array<{
       requestId: string;
@@ -1081,7 +1082,7 @@ export function VaultPage() {
                     </td>
                   </tr>
                 ) : (
-                  unlockHistory.map((item) => (
+                  unlockHistory.slice((historyPage - 1) * 5, historyPage * 5).map((item) => (
                     <tr key={item.requestId} className="hover:bg-slate-50/70 align-top">
                       <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
                         {new Date(item.createdAt).toLocaleString('vi-VN')}
@@ -1139,6 +1140,45 @@ export function VaultPage() {
               </tbody>
             </table>
           </div>
+          {unlockHistory.length > 5 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+              <span className="text-slate-500">
+                Trang {historyPage} / {Math.ceil(unlockHistory.length / 5)} (Tổng {unlockHistory.length} lượt)
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={historyPage <= 1}
+                  onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Trước
+                </button>
+                {Array.from({ length: Math.ceil(unlockHistory.length / 5) }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setHistoryPage(pageNum)}
+                    className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
+                      pageNum === historyPage
+                        ? 'bg-slate-900 text-white'
+                        : 'border border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={historyPage >= Math.ceil(unlockHistory.length / 5)}
+                  onClick={() => setHistoryPage((p) => Math.min(Math.ceil(unlockHistory.length / 5), p + 1))}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Sau
+                </button>
+              </div>
+            </div>
+          )}
           </Card>
         )}
       </div>
