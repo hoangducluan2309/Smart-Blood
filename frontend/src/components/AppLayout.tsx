@@ -1139,9 +1139,12 @@ export function AppLayout() {
                     ) : (
                       [...incomingDeliveries]
                         .sort((a, b) => {
-                          const ta = new Date((a as { createdAt?: string; thoiGianTao?: string }).createdAt ?? (a as { thoiGianTao?: string }).thoiGianTao ?? 0).getTime();
-                          const tb = new Date((b as { createdAt?: string; thoiGianTao?: string }).createdAt ?? (b as { thoiGianTao?: string }).thoiGianTao ?? 0).getTime();
-                          return tb - ta;
+                          if (a.read !== b.read) return a.read ? 1 : -1;
+                          const getTime = (item: typeof a) => {
+                            const raw = (item as { receivedAt?: string; createdAt?: string; thoiGianTao?: string; thoiGianXuat?: string });
+                            return new Date(raw.receivedAt ?? raw.createdAt ?? raw.thoiGianTao ?? raw.thoiGianXuat ?? 0).getTime();
+                          };
+                          return getTime(b) - getTime(a);
                         })
                         .map((delivery) => {
                         const isSosResponse =
