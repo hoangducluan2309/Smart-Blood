@@ -1137,7 +1137,13 @@ export function AppLayout() {
                         Chưa có thông báo mới.
                       </p>
                     ) : (
-                      incomingDeliveries.map((delivery) => {
+                      [...incomingDeliveries]
+                        .sort((a, b) => {
+                          const ta = new Date((a as { createdAt?: string; thoiGianTao?: string }).createdAt ?? (a as { thoiGianTao?: string }).thoiGianTao ?? 0).getTime();
+                          const tb = new Date((b as { createdAt?: string; thoiGianTao?: string }).createdAt ?? (b as { thoiGianTao?: string }).thoiGianTao ?? 0).getTime();
+                          return tb - ta;
+                        })
+                        .map((delivery) => {
                         const isSosResponse =
                           delivery.kind === 'sos_response' ||
                           delivery.dispatchId.startsWith('sos-resp-');

@@ -702,7 +702,7 @@ export function MedicalWorkflowPage() {
             const isToday = ev.ngayToChuc?.slice(0, 10) === new Date().toISOString().slice(0, 10);
             return (
               <option key={ev.id} value={ev.id}>
-                {isToday ? '★ [HÔM NAY] ' : ''}{ev.maSuKien} — {ev.tenSuKien} ({ev.ngayToChuc?.slice(0, 10)}) [{ev.trangThai}]
+                {isToday ? '★ [HÔM NAY] ' : ''}{ev.maSuKien} — {ev.tenSuKien} ({ev.ngayToChuc?.slice(0, 10)}) [{ev.trangThai}]{((ev as DonationEvent & { soChoXuLy?: number }).soChoXuLy ?? 0) > 0 ? ` 🔴 (${(ev as DonationEvent & { soChoXuLy?: number }).soChoXuLy} chờ khám)` : ''}
               </option>
             );
           })}
@@ -1117,7 +1117,12 @@ export function MedicalWorkflowPage() {
                           <div className="inline-flex items-center gap-1.5 justify-end">
                             <button
                               type="button"
-                              onClick={() => setActiveItem(item)}
+                              onClick={() => {
+                                setActiveItem(item);
+                                setTimeout(() => {
+                                  document.getElementById('medical-detail-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }, 50);
+                              }}
                               className="rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition"
                             >
                               Xem

@@ -146,7 +146,11 @@ export async function queryEvents(query: ListEventsQuery): Promise<{
       CONVERT(VARCHAR(8), gioBatDau, 108) AS gioBatDau,
       CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc,
       chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu,
-      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt
+      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt,
+      (SELECT COUNT(*) FROM dbo.DonorCheckIns c
+        WHERE c.eventId = DonationEvents.id
+          AND c.trangThaiDuyet = 'DA_DUYET'
+          AND c.buocHienTai IN ('CHO_KHAM', 'CHO_XET_NGHIEM', 'CHO_LAY_MAU')) AS soChoXuLy
     FROM dbo.DonationEvents ${EVENT_WHERE_CLAUSE}
     ${orderByClause} ${limitClause};
   `);
@@ -160,7 +164,11 @@ export async function queryPublicEvents(): Promise<EventRow[]> {
       CONVERT(VARCHAR(8), gioBatDau, 108) AS gioBatDau,
       CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc,
       chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu,
-      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt
+      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt,
+      (SELECT COUNT(*) FROM dbo.DonorCheckIns c
+        WHERE c.eventId = DonationEvents.id
+          AND c.trangThaiDuyet = 'DA_DUYET'
+          AND c.buocHienTai IN ('CHO_KHAM', 'CHO_XET_NGHIEM', 'CHO_LAY_MAU')) AS soChoXuLy
     FROM dbo.DonationEvents
     WHERE (${EFFECTIVE_STATUS_EXPR}) IN ('ACTIVE', 'UPCOMING')
     ORDER BY
@@ -182,7 +190,11 @@ export async function findEventById(eventId: string): Promise<EventRow | null> {
       CONVERT(VARCHAR(8), gioBatDau, 108) AS gioBatDau,
       CONVERT(VARCHAR(8), gioKetThuc, 108) AS gioKetThuc,
       chiTieuSoLuong, soLuongThucTe, qrCodeUrl, ghiChu,
-      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt
+      (${EFFECTIVE_STATUS_EXPR}) AS trangThai, createdAt,
+      (SELECT COUNT(*) FROM dbo.DonorCheckIns c
+        WHERE c.eventId = DonationEvents.id
+          AND c.trangThaiDuyet = 'DA_DUYET'
+          AND c.buocHienTai IN ('CHO_KHAM', 'CHO_XET_NGHIEM', 'CHO_LAY_MAU')) AS soChoXuLy
     FROM dbo.DonationEvents WHERE id = @EventId;
   `);
   return result.recordset[0] ?? null;
