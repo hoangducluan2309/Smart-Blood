@@ -1,0 +1,148 @@
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+xmlns:w="urn:schemas-microsoft-com:office:word"
+xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>Tài liệu ôn tập bảo vệ đồ án - Smart-Blood</title>
+<style>
+  body { font-family: "Times New Roman", serif; font-size: 13pt; line-height: 1.5; color: #111; }
+  h1 { font-size: 18pt; color: #b91c1c; text-align: center; text-transform: uppercase; }
+  h2 { font-size: 15pt; color: #1e3a8a; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-top: 18pt; }
+  h3 { font-size: 13pt; color: #0f172a; margin-top: 12pt; }
+  code { font-family: Consolas, monospace; font-size: 11pt; background-color: #f1f5f9; padding: 1px 4px; }
+  ul, ol { margin-top: 4pt; margin-bottom: 8pt; }
+  li { margin-bottom: 4pt; }
+  .qa { background-color: #f8fafc; border-left: 3px solid #2563eb; padding: 8px 12px; margin-bottom: 10pt; }
+  .q { font-weight: bold; color: #1e40af; }
+</style>
+</head>
+<body>
+
+<h1>TÀI LIỆU ÔN TẬP BẢO VỆ ĐỒ ÁN TỐT NGHIỆP<br/>HỆ THỐNG SMART-BLOOD</h1>
+<p style="text-align:center;"><i>Tổng hợp kiến thức trọng tâm, vị trí mã nguồn và 10 câu hỏi phản biện</i></p>
+
+<h2>PHẦN 1: TV1 — FRONTEND, UBUNTU SERVER, DOCKER, CLOUDFLARE &amp; DBEAVER</h2>
+
+<h3>1.1. Kiến trúc Frontend</h3>
+<ul>
+  <li><b>Vị trí:</b> Thư mục <code>frontend/src/</code></li>
+  <li><code>frontend/src/App.tsx</code> &amp; <code>main.tsx</code>: Điểm khởi chạy ứng dụng React, cấu hình định tuyến (routing).</li>
+  <li><code>frontend/src/pages/</code>: Các trang chính gồm Trang chủ (hiển thị chiến dịch hiến máu &amp; mã QR check-in), trang Check-in QR, Bảng hàng đợi TV, Cổng quản trị Admin/Nhân viên, Cổng Bệnh viện, Tra cứu CCCD.</li>
+  <li><code>frontend/src/components/</code>: Các thành phần giao diện (UI) tái sử dụng.</li>
+  <li><code>frontend/src/contexts/</code> &amp; <code>hooks/</code>: Quản lý trạng thái đăng nhập (Auth), kết nối API và cập nhật dữ liệu.</li>
+  <li><code>frontend/src/lib/</code>: Các hàm tiện ích, cấu hình gọi API.</li>
+</ul>
+
+<h3>1.2. Hạ tầng Server Ubuntu, Docker &amp; Nginx</h3>
+<ul>
+  <li><b>Vị trí:</b> <code>docker-compose.yml</code>, <code>nginx/default.conf</code></li>
+  <li>Hệ thống được đóng gói bằng <b>Docker Compose</b> trên <b>Ubuntu Server</b>, tách biệt các container: Frontend, Backend, SQL Server và Nginx.</li>
+  <li><b>Nginx</b> đóng vai trò <b>Reverse Proxy</b> (cổng 80/443):
+    <ul>
+      <li>Request truy cập giao diện (<code>/</code>) &rarr; chuyển về container <b>Frontend</b>.</li>
+      <li>Request gọi dữ liệu (<code>/api/...</code>) hoặc real-time (<code>/socket.io/...</code>) &rarr; chuyển về container <b>Backend</b>.</li>
+    </ul>
+  </li>
+</ul>
+
+<h3>1.3. Domain smartblood.click &amp; Cloudflare</h3>
+<ul>
+  <li>Domain <code>https://smartblood.click/</code> được trỏ qua <b>Cloudflare</b> (DNS + Proxy/Tunnel) về Ubuntu Server.</li>
+  <li><b>Lợi ích:</b> Tự động cấp chứng chỉ <b>HTTPS/SSL</b>, ẩn IP thật của server Ubuntu (chống DDoS cơ bản), và tối ưu tốc độ truy cập.</li>
+  <li>File tham khảo tunnel cho môi trường dev: <code>start-cloudflare-tunnel.ps1</code>.</li>
+</ul>
+
+<h3>1.4. Quản trị Database bằng DBeaver</h3>
+<ul>
+  <li>Cài đặt DBeaver để kết nối tới SQL Server trên Ubuntu (<code>127.0.0.1:1433</code>, database <code>HienMauDB</code>).</li>
+  <li>Dùng để kiểm tra dữ liệu, chạy script DDL/Stored Procedures, và đồng bộ/sửa dữ liệu trực tiếp khi cần.</li>
+</ul>
+
+<h2>PHẦN 2: TV2 — BACKEND, API &amp; DATABASE</h2>
+
+<h3>2.1. Cấu trúc Backend &amp; API</h3>
+<ul>
+  <li><b>Vị trí:</b> Thư mục <code>backend/src/</code>, <code>backend/package.json</code>, <code>backend/Dockerfile</code></li>
+  <li><code>backend/src/server.ts</code> &amp; <code>app.ts</code>: Khởi tạo Express server, middleware và gắn các route API.</li>
+  <li><code>backend/src/config/</code>: Cấu hình kết nối SQL Server, biến môi trường, JWT.</li>
+  <li><code>backend/src/middleware/</code>: Xác thực token (Authentication), phân quyền theo vai trò (Authorization: Admin, Nhân viên y tế, Bệnh viện), xử lý lỗi tập trung.</li>
+  <li><code>backend/src/modules/</code>: Chia theo từng module nghiệp vụ (Auth, Chiến dịch, Check-in, Khám sàng lọc, Xét nghiệm, Kho túi máu, Kho máu hiếm, Điều phối bệnh viện).</li>
+  <li><code>backend/src/sockets/</code>: Xử lý <b>WebSocket / Socket.IO</b> để cập nhật <b>real-time</b> (ví dụ: Bảng hàng đợi TV tự nhảy số khi có người vừa quét QR check-in).</li>
+</ul>
+
+<h3>2.2. Thiết kế Database (SQL Server — HienMauDB)</h3>
+<ul>
+  <li><b>Schema (15 bảng):</b> <code>database/ddl/01-init-schema.sql</code>, chia thành 4 nhóm:
+    <ol>
+      <li><b>Hệ thống &amp; Bảo mật:</b> <code>Hospitals</code>, <code>Users</code>, <code>Donors</code>, <code>AuditLogs</code>.</li>
+      <li><b>Chiến dịch &amp; Tiếp nhận:</b> <code>DonationEvents</code> (mã sự kiện, ngày, giờ, địa điểm, chỉ tiêu, trạng thái <code>UPCOMING/ACTIVE/COMPLETED/CANCELLED</code>), <code>DonorCheckIns</code> (số thứ tự, trạng thái check-in).</li>
+      <li><b>Quy trình Y tế &amp; Kho máu:</b> <code>ClinicalExams</code> (khám lâm sàng), <code>ScreeningTests</code> (xét nghiệm sàng lọc), <code>BloodBags</code> (túi máu, nhóm máu, hạn sử dụng), <code>DonationHistory</code> (lịch sử hiến máu).</li>
+      <li><b>Máu hiếm &amp; Điều phối khẩn cấp:</b> <code>RareBloodVault</code>, <code>VaultUnlockRequests</code>, <code>EmergencyRequests</code>, <code>HospitalDispatches</code>, <code>HospitalDispatchBags</code>.</li>
+    </ol>
+  </li>
+  <li><b>Stored Procedures:</b> Thư mục <code>database/stored-procedures/</code>
+    <ul>
+      <li><code>01-audit-and-events.sql</code>: Xử lý log và sự kiện/chiến dịch.</li>
+      <li><code>02-checkin-and-medical.sql</code>: Xử lý check-in QR, lấy số thứ tự, khám &amp; xét nghiệm.</li>
+      <li><code>03-inventory-and-vault.sql</code>: Nhập/xuất kho túi máu và kho máu hiếm.</li>
+      <li><code>04-hospital-and-donor.sql</code>: Điều phối bệnh viện và tra cứu người hiến.</li>
+    </ul>
+  </li>
+  <li><b>Phân quyền bảo mật DB:</b> <code>database/ddl/03-least-privilege-user.sql</code> (tạo user ứng dụng chỉ có quyền vừa đủ, không dùng tài khoản <code>sa</code> chạy app).</li>
+  <li><b>Dữ liệu mẫu &amp; Snapshot:</b> <code>database/ddl/02-seed-dev.sql</code>, <code>database/ddl/04-seed-live-snapshot.sql</code>.</li>
+</ul>
+
+<h2>PHẦN 3: 10 CÂU HỎI HỘI ĐỒNG HAY HỎI (KÈM GỢI Ý TRẢ LỜI)</h2>
+
+<div class="qa">
+  <div class="q">1. Tại sao dùng Nginx đứng trước Frontend và Backend mà không mở thẳng port Backend?</div>
+  <div>Nginx giúp gom chung 1 domain (<code>smartblood.click</code>) cho cả Frontend và API (tránh lỗi CORS), ẩn port thật của Backend, và dễ cấu hình SSL/load balancing.</div>
+</div>
+
+<div class="qa">
+  <div class="q">2. Tại sao dùng Stored Procedure trong SQL Server thay vì viết hết câu lệnh SQL ở Backend?</div>
+  <div>Stored Procedure giúp xử lý các nghiệp vụ phức tạp (cấp số thứ tự check-in đồng thời, xuất kho túi máu, ghi <code>AuditLogs</code>) trực tiếp trong DB, đảm bảo tính toàn vẹn dữ liệu (Transaction), tăng tốc độ thực thi và chống SQL Injection.</div>
+</div>
+
+<div class="qa">
+  <div class="q">3. Bảng AuditLogs có cột hashTruoc và hash để làm gì?</div>
+  <div>Đây là cơ chế <b>Hash Chain</b>: mỗi dòng log mới được băm kèm mã băm của dòng trước đó. Nếu có ai vào thẳng DB sửa hoặc xóa 1 dòng log cũ, chuỗi hash sẽ bị gãy và hệ thống phát hiện được ngay.</div>
+</div>
+
+<div class="qa">
+  <div class="q">4. Khi nhiều người cùng quét QR check-in một lúc thì làm sao không bị trùng số thứ tự?</div>
+  <div>Số thứ tự (<code>soThuTuHienTai</code>) được tăng và cấp phát thông qua <b>Stored Procedure</b> kết hợp Transaction/Lock trong SQL Server, sau đó bắn sự kiện qua <b>Socket.IO</b> (<code>backend/src/sockets/</code>) để cập nhật lên Bảng hàng đợi TV ngay lập tức.</div>
+</div>
+
+<div class="qa">
+  <div class="q">5. Tại sao chiến dịch tạo ở Local không tự lên smartblood.click?</div>
+  <div>Vì môi trường Local và Production (Ubuntu Server) dùng <b>2 database độc lập</b> để tránh làm hỏng dữ liệu thật khi dev/test. Muốn hiển thị trên <code>smartblood.click</code> phải tạo trên cổng quản trị của web thật hoặc đồng bộ qua DBeaver.</div>
+</div>
+
+<div class="qa">
+  <div class="q">6. Quy trình gửi mail OTP để mở két máu hiếm (RareBloodVault) hoạt động như thế nào?</div>
+  <div>Khi nhân viên/bác sĩ cần truy xuất máu hiếm trong <code>RareBloodVault</code>, hệ thống tạo một yêu cầu trong bảng <code>VaultUnlockRequests</code>, sinh mã OTP có thời hạn (hết hạn sau vài phút) và gửi qua Email cho người có thẩm quyền (Trưởng khoa/Admin). Chỉ khi nhập đúng OTP còn hạn, hệ thống mới cho phép mở khóa và ghi lại vết vào <code>AuditLogs</code>.</div>
+</div>
+
+<div class="qa">
+  <div class="q">7. Hệ thống phân quyền người dùng (RBAC) được thiết kế ra sao?</div>
+  <div>Phân quyền ở 2 lớp: Lớp ứng dụng (Backend middleware kiểm tra JWT token và vai trò như Admin, Nhân viên y tế, Bệnh viện trước khi cho gọi API) và lớp Database (<code>03-least-privilege-user.sql</code> chỉ cấp quyền tối thiểu cho tài khoản kết nối từ app, không dùng quyền <code>sa</code>).</div>
+</div>
+
+<div class="qa">
+  <div class="q">8. Luồng nghiệp vụ từ lúc người hiến máu đến điểm hiến cho tới khi túi máu vào kho diễn ra thế nào?</div>
+  <div>Gồm 5 bước khép kín: (1) Quét QR check-in lấy số thứ tự (<code>DonorCheckIns</code>) &rarr; (2) Khám lâm sàng (<code>ClinicalExams</code>) &rarr; (3) Xét nghiệm sàng lọc (<code>ScreeningTests</code>) &rarr; (4) Thu nhận &amp; nhập kho túi máu (<code>BloodBags</code>) &rarr; (5) Lưu lịch sử hiến máu (<code>DonationHistory</code>).</div>
+</div>
+
+<div class="qa">
+  <div class="q">9. Tại sao cần dùng Docker Compose để triển khai trên Ubuntu Server?</div>
+  <div>Docker Compose giúp đóng gói toàn bộ môi trường (Frontend, Backend, SQL Server, Nginx) đồng nhất giữa máy dev và server thật, dễ khởi động lại, dễ mở rộng và tránh lỗi xung đột thư viện trên hệ điều hành.</div>
+</div>
+
+<div class="qa">
+  <div class="q">10. Nếu lượng người truy cập hoặc bệnh viện đặt máu khẩn cấp tăng cao, hệ thống xử lý thế nào?</div>
+  <div>Cloudflare hỗ trợ giảm tải và cache tài nguyên tĩnh ở lớp ngoài; Nginx cân bằng tải vào Backend; còn trong Database đã đánh Index ở các cột hay truy vấn (như <code>ngayToChuc</code>, <code>trangThai</code>) và dùng Stored Procedure để tối ưu tốc độ xử lý.</div>
+</div>
+
+</body>
+</html>

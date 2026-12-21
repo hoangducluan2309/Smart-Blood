@@ -125,7 +125,7 @@ export function LandingPage() {
                       className="mt-2 inline-flex items-center gap-2 rounded-lg bg-[#00558F] px-3.5 py-1.5 text-sm font-extrabold text-white hover:bg-[#004473] transition"
                     >
                       <QrCode className="h-4 w-4" />
-                      <span>smartblood.vn</span>
+                      <span>smartblood.click</span>
                     </a>
                   </div>
                 </div>
